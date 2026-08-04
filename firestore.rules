@@ -1,0 +1,54 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // خريطة uid → storeId
+    match /user_store_map/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      // كانت القاعدة السابقة تسمح لأي مستخدم مصادَق بالكتابة على أي uid،
+      // أي أن موظفاً يستطيع نقل نفسه إلى متجر آخر. الآن كلٌّ يكتب مستنده فقط.
+      allow write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // بيانات المتجر الخاصة — خاصة تماماً (تحوي سعر الشراء والمورّدين)
+    match /stores/{storeId}/{document=**} {
+      allow read, write: if request.auth != null && belongsToStore(request.auth.uid, storeId);
+    }
+
+    // الكتالوج العام — يقرأه أي زائر، ولا يكتبه إلا أصحاب المتجر.
+    // لا يحوي سعر شراء ولا مورّداً ولا باركود (انظر Product.toPublicMap).
+    match /publicCatalog/{storeId}/products/{productId} {
+      allow read: if true;
+      allow write: if request.auth != null && belongsToStore(request.auth.uid, storeId);
+    }
+
+    // الطلبات — الزبون ينشئ فقط، والقراءة والتعديل لأصحاب المتجر
+    match /publicOrders/{storeId}/orders/{orderId} {
+      allow create: if isValidOrder(request.resource.data);
+      allow read, update, delete: if request.auth != null && belongsToStore(request.auth.uid, storeId);
+    }
+  }
+
+  function belongsToStore(uid, storeId) {
+    return uid == storeId ||
+      exists(/databases/$(database)/documents/stores/$(storeId)/users/$(uid));
+  }
+
+  function isValidOrder(d) {
+    return d.keys().hasOnly(['orderNumber','type','customer','items','subtotal','deliveryFee',
+                             'total','deposit','status','statusHistory','createdAt','updatedAt'])
+      && d.keys().hasAll(['orderNumber','type','customer','items','total','status'])
+      && d.status == 'pending'
+      && (d.type == 'purchase' || d.type == 'inquiry')
+      && d.items.size() > 0 && d.items.size() <= 50
+      && d.total is number && d.total >= 0 && d.total <= 100000000
+      && d.customer.fullName is string
+      && d.customer.fullName.size() >= 2 && d.customer.fullName.size() <= 120
+      && d.customer.phone is string
+      && d.customer.phone.size() >= 9 && d.customer.phone.size() <= 20
+      && d.customer.wilaya is string && d.customer.wilaya.size() <= 60
+      && (!('notes' in d.customer) || d.customer.notes.size() <= 500)
+      && (!('address' in d.customer) || d.customer.address.size() <= 300);
+  }
+}

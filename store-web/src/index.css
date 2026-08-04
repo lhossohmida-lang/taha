@@ -1,0 +1,54 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-ivory font-body text-ink antialiased;
+    /* لا تمرير أفقي مهما ضاقت الشاشة */
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3 {
+    @apply font-display;
+  }
+
+  /* أهداف لمس ≥44px وحلقة تركيز واضحة للتنقّل بالكيبورد */
+  :focus-visible {
+    outline: 2px solid #C6A449;
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: rgba(198, 164, 73, 0.3);
+  }
+}
+
+@layer utilities {
+  .line-clamp-1 {
+    display: -webkit-box;
+    -webkit-line-clamp: 1;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+}
+
+/* احترام تفضيل تقليل الحركة */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

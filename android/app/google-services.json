@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "882027819062",
+    "project_id": "taha-cff7d",
+    "storage_bucket": "taha-cff7d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:882027819062:android:e961fafe7cf0afb5866897",
+        "android_client_info": {
+          "package_name": "taha.boutiqeu"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyANrn3arcICJU7W0Jo9pXHxk-B1ON6EvPQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

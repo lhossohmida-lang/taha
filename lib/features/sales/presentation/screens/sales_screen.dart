@@ -1,0 +1,1191 @@
+import 'dart:async';
+import 'dart:ui';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
+import '../providers/cart_provider.dart';
+import '../../../inventory/presentation/providers/inventory_provider.dart';
+import '../../../inventory/data/product_repository.dart';
+import '../../../inventory/domain/models/product_model.dart';
+import '../../domain/models/sale_model.dart';
+import '../../data/sales_repository.dart';
+import '../../../../shared/widgets/barcode_scanner_dialog.dart' as c_dialog;
+import '../../../../shared/widgets/glass_container.dart';
+import '../../../../shared/widgets/app_navigation_drawer.dart';
+import '../../../../shared/utils/receipt_service.dart';
+import '../../../credit/domain/models/credit_account_model.dart';
+import '../../../credit/presentation/providers/credit_provider.dart';
+import '../../../credit/data/credit_repository.dart';
+import '../../../customers/data/customer_repository.dart';
+import '../../../customers/domain/models/customer_model.dart';
+import '../../../customers/presentation/providers/customer_provider.dart';
+import '../../../customers/presentation/widgets/customer_select_dialog.dart';
+import '../../../reservations/domain/models/reservation_model.dart';
+import '../../../reservations/data/reservation_repository.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
+
+class SalesScreen extends ConsumerStatefulWidget {
+  const SalesScreen({super.key});
+
+  @override
+  ConsumerState<SalesScreen> createState() => _SalesScreenState();
+}
+
+class _SalesScreenState extends ConsumerState<SalesScreen> {
+  final _barcodeController = TextEditingController();
+  final _focusNode = FocusNode();
+  bool _isProcessing = false;
+
+  /// أثناء فتح نافذة الكاميرا لا نُعيد التركيز على حقل الباركود حتى لا تظهر
+  /// لوحة المفاتيح فوق الكاميرا في الهاتف.
+  bool _isScannerOpen = false;
+
+  /// نص البحث الحالي في خانة البحث (اسم أو باركود).
+  String _searchQuery = '';
+
+  /// على الحاسوب نضع التركيز تلقائياً في حقل الباركود ليعمل قارئ الباركود
+  /// السلكي مباشرة. على الهاتف لا نفعل ذلك حتى لا تُفتح لوحة المفاتيح فوراً.
+  bool get _isDesktop =>
+      defaultTargetPlatform == TargetPlatform.windows ||
+      defaultTargetPlatform == TargetPlatform.linux ||
+      defaultTargetPlatform == TargetPlatform.macOS;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_isDesktop) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _focusNode.requestFocus();
+      });
+    }
+  }
+
+  void _refocusBarcodeField() {
+    if (_isDesktop && !_isScannerOpen && mounted) {
+      _focusNode.requestFocus();
+    }
+  }
+
+  @override
+  void dispose() {
+    _barcodeController.dispose();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  /// يبحث بالباركود أولاً، وإن لم يجد يبحث بالاسم داخل المخزون المحمّل.
+  /// هكذا تعمل خانة البحث مع المنتجات التي لا نعرف باركودها.
+  Future<void> _processBarcode(String query) async {
+    final text = query.trim();
+    if (text.isEmpty) return;
+
+    Product? product;
+
+    // 1) مطابقة تامة للباركود (قارئ الباركود أو كتابة يدوية)
+    final repo = ref.read(productRepositoryProvider);
+    product = await repo.getProductByBarcode(text);
+
+    // 2) بحث بالاسم أو بجزء من الباركود داخل قائمة المخزون
+    if (product == null) {
+      final products = ref.read(inventoryProvider).value ?? const <Product>[];
+      final lower = text.toLowerCase();
+
+      final matches = products
+          .where((p) =>
+              p.name.toLowerCase().contains(lower) ||
+              p.barcode.toLowerCase().contains(lower))
+          .toList();
+
+      if (matches.length == 1) {
+        product = matches.first;
+      } else if (matches.length > 1) {
+        // نتائج متعدّدة: نترك الشبكة تعرضها ولا نضيف شيئاً عشوائياً.
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('${matches.length} منتجات مطابقة — اختر من القائمة بالأسفل')),
+          );
+        }
+        return;
+      }
+    }
+
+    if (product != null) {
+      ref.read(cartProvider.notifier).addProduct(product);
+      _barcodeController.clear();
+      setState(() => _searchQuery = '');
+    } else if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('المنتج غير موجود')),
+      );
+    }
+
+    _refocusBarcodeField();
+  }
+
+  void _checkout() async {
+    final cart = ref.read(cartProvider);
+    if (cart.isEmpty) return;
+
+    final subtotal = ref.read(cartProvider.notifier).totalAmount;
+    final discount = ref.read(globalDiscountProvider);
+    final total = subtotal - discount;
+
+    // 1) بطاقة اختيار نوع الطلب (نقدًا / كريدي / فارسمون)
+    final paymentMethod = await showDialog<String>(
+      context: context,
+      builder: (context) => _PaymentDialog(total: total),
+    );
+    if (paymentMethod == null || !mounted) return;
+
+    // 2) بطاقة كتابة اسم الزبون + زر تحديده كزبون VIP
+    final selection = await showCustomerSelectDialog(
+      context,
+      paymentMethod: paymentMethod,
+      // الكريدي والفارسمون يحتاجان اسم الزبون إجبارياً
+      allowSkip: paymentMethod == 'نقدًا',
+    );
+    if (selection == null || !mounted) return;
+
+    switch (paymentMethod) {
+      case 'كريدي':
+        await _processCreditSale(total, cart, discount, selection);
+        break;
+      case 'فارسمون':
+        await _processReservationSale(total, cart, selection);
+        break;
+      default:
+        await _processCashSale(paymentMethod, total, cart, discount, selection);
+    }
+  }
+
+  /// ينشئ الزبون (أو يجلبه إن كان موجوداً) ويحدّث حالة VIP عند الحاجة.
+  Future<Customer?> _resolveCustomer(CustomerSelection selection) async {
+    if (!selection.hasName) return null;
+    return ref.read(customerRepositoryProvider).ensureCustomer(
+          name: selection.name,
+          isVip: selection.isVip,
+          knownCustomers: ref.read(customersProvider).value,
+        );
+  }
+
+  /// طباعة تلقائية للوصل دون أي نافذة تأكيد.
+  Future<void> _printReceiptSafely(
+    Sale sale, {
+    String title = 'وصل بيع',
+    List<MapEntry<String, String>> extraTotals = const [],
+  }) async {
+    try {
+      await ReceiptService.printReceipt(sale, title: title, extraTotals: extraTotals);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('تعذّرت الطباعة: $e'),
+          backgroundColor: Colors.orange,
+        ));
+      }
+    }
+  }
+
+  void _finishSale(String message) {
+    ref.read(cartProvider.notifier).clearCart();
+    ref.read(globalDiscountProvider.notifier).updateDiscount(0.0);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message), backgroundColor: Colors.green),
+      );
+    }
+  }
+
+  Future<void> _processCashSale(
+    String paymentMethod,
+    double total,
+    List<SaleItem> cart,
+    double discount,
+    CustomerSelection selection,
+  ) async {
+    setState(() => _isProcessing = true);
+    try {
+      final customer = await _resolveCustomer(selection);
+
+      final sale = Sale(
+        id: const Uuid().v4(),
+        items: cart,
+        totalAmount: total,
+        discount: discount,
+        tax: 0,
+        paymentMethod: paymentMethod,
+        timestamp: DateTime.now(),
+        cashierId: ref.read(currentUserProvider).value?.uid ?? 'unknown',
+        customerId: customer?.id,
+        customerName: customer?.name,
+        customerIsVip: customer?.isVip ?? false,
+      );
+
+      ref.read(salesRepositoryProvider).processSale(sale); // Optimistic UI: Don't await
+
+      if (customer != null) {
+        ref.read(customerRepositoryProvider).registerPurchase(
+              customerId: customer.id,
+              amount: total,
+              at: sale.timestamp,
+            );
+      }
+
+      _finishSale('تمت عملية البيع بنجاح');
+      unawaited(_printReceiptSafely(sale));
+    } catch (e) {
+      if (mounted) {
+        String errorMessage = e.toString().replaceAll('Exception: ', '');
+        if (e is FirebaseException) {
+          errorMessage = e.message ?? errorMessage;
+        }
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('خطأ: $errorMessage'),
+          backgroundColor: Colors.red,
+        ));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isProcessing = false);
+        _focusNode.requestFocus();
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cart = ref.watch(cartProvider);
+    final subtotal = ref.watch(cartProvider.notifier).totalAmount;
+    final isMobile = MediaQuery.sizeOf(context).width < 768;
+
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      drawer: const AppNavigationDrawer(),
+      appBar: AppBar(
+        title: const Text('نقطة البيع', style: TextStyle(fontWeight: FontWeight.bold)),
+        backgroundColor: Colors.white.withOpacity(0.5),
+        flexibleSpace: ClipRect(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+            child: Container(color: Colors.transparent),
+          ),
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.delete_sweep, color: Color(0xFFFF3B30)),
+            onPressed: () {
+              ref.read(cartProvider.notifier).clearCart();
+              ref.read(globalDiscountProvider.notifier).updateDiscount(0.0);
+              _focusNode.requestFocus();
+            },
+            tooltip: 'تفريغ السلة',
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: Container(
+        color: Colors.transparent,
+        child: Stack(
+          children: [
+            // Radial Gradients for Liquid Glass effect
+            Positioned(
+              top: -100, left: -50,
+              child: Container(
+                width: 600, height: 600,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [const Color(0xFFA2829F).withOpacity(0.15), Colors.transparent],
+                    stops: const [0.0, 0.6],
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              bottom: -150, right: -100,
+              child: Container(
+                width: 700, height: 700,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [const Color(0xFFC6A449).withOpacity(0.12), Colors.transparent],
+                    stops: const [0.0, 0.55],
+                  ),
+                ),
+              ),
+            ),
+            
+            // Main Content
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(16.0),
+                // ملاحظة: نعتمد على عرض الشاشة الكامل (MediaQuery) وليس على
+                // ارتفاع الـ LayoutBuilder. الارتفاع يتقلّص عند فتح لوحة
+                // المفاتيح، وكان ذلك يبدّل شجرة الواجهة فيفقد حقل البحث
+                // التركيز وتُغلق لوحة المفاتيح فوراً بعد فتحها.
+                child: isMobile
+                    ? SingleChildScrollView(
+                        child: Column(
+                          children: [
+                            SizedBox(height: 340, child: _buildProductsArea(context)),
+                            const SizedBox(height: 16),
+                            // ارتفاع تلقائي: يضمن ظهور زر "دفع / إنهاء" دائماً.
+                            _buildCartArea(context, cart, subtotal, scrollable: true),
+                            const SizedBox(height: 16),
+                          ],
+                        ),
+                      )
+                    : Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: _buildProductsArea(context)),
+                          const SizedBox(width: 16),
+                          SizedBox(
+                            width: 360,
+                            child: _buildCartArea(context, cart, subtotal),
+                          ),
+                        ],
+                      ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCartArea(
+    BuildContext context,
+    List cart,
+    double subtotal, {
+    bool scrollable = false,
+  }) {
+    final discount = ref.watch(globalDiscountProvider);
+    final total = subtotal - discount;
+    final totalProfit = cart.fold<double>(0.0, (sum, item) => sum + ((item.unitPrice - item.product.purchasePrice) * item.quantity));
+
+    return GlassContainer(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        mainAxisSize: scrollable ? MainAxisSize.min : MainAxisSize.max,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('السلة', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFDF2F8),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text('${cart.length}', style: const TextStyle(color: Color(0xFFBE185D), fontWeight: FontWeight.bold)),
+              ),
+            ],
+          ),
+          const Divider(height: 24),
+          // في الهاتف: ارتفاع محدود بحدّ أقصى مع تمرير داخلي، حتى يبقى
+          // المجموع وزر الدفع ظاهرين تحت القائمة مهما كثرت المنتجات.
+          _cartItemsContainer(
+            scrollable: scrollable,
+            child: cart.isEmpty
+                ? const Center(child: Text('السلة فارغة', style: TextStyle(color: Colors.grey)))
+                : ListView.separated(
+                    shrinkWrap: scrollable,
+                    physics: scrollable ? const ClampingScrollPhysics() : null,
+                    itemCount: cart.length,
+                    separatorBuilder: (_, __) => const Divider(height: 16),
+                    itemBuilder: (context, index) {
+                      final item = cart[index];
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(child: Text(item.product.name, style: const TextStyle(fontWeight: FontWeight.bold))),
+                                    IconButton(
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(),
+                                      icon: const Icon(Icons.local_offer, size: 18, color: Colors.orange),
+                                      onPressed: () => _showItemDiscountDialog(context, ref, item),
+                                    ),
+                                  ],
+                                ),
+                                Text('${item.unitPrice} د.ج', style: const TextStyle(color: Colors.grey, fontSize: 13)),
+                                Text('الفائدة: ${((item.unitPrice - item.product.purchasePrice) * item.quantity).toStringAsFixed(2)} د.ج', 
+                                  style: const TextStyle(color: Colors.green, fontSize: 12, fontWeight: FontWeight.bold)),
+                              ],
+                            ),
+                          ),
+                          Row(
+                            children: [
+                              IconButton(
+                                icon: const Icon(Icons.remove_circle_outline, color: Color(0xFFFF3B30)),
+                                onPressed: () {
+                                  ref.read(cartProvider.notifier).updateQuantity(item.product, item.quantity - 1);
+                                },
+                              ),
+                              Text('${item.quantity}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                              IconButton(
+                                icon: const Icon(Icons.add_circle_outline, color: Color(0xFF30D158)),
+                                onPressed: () {
+                                  ref.read(cartProvider.notifier).addProduct(item.product);
+                                },
+                              ),
+                            ],
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+          ),
+          const Divider(height: 24),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('المجموع', style: TextStyle(fontSize: 16)),
+              Text('${subtotal.toStringAsFixed(2)} د.ج', style: const TextStyle(fontSize: 18)),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  const Text('التخفيض', style: TextStyle(fontSize: 16, color: Colors.red)),
+                  IconButton(
+                    icon: const Icon(Icons.edit, size: 18, color: Colors.blue),
+                    onPressed: () => _showGlobalDiscountDialog(context, ref),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                  ),
+                ],
+              ),
+              Text('- ${discount.toStringAsFixed(2)} د.ج', style: const TextStyle(fontSize: 18, color: Colors.red)),
+            ],
+          ),
+          const Divider(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('الإجمالي', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+              Text('${total.toStringAsFixed(2)} د.ج', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFFA2829F))),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('إجمالي الفائدة', style: TextStyle(fontSize: 16, color: Colors.green, fontWeight: FontWeight.bold)),
+              Text('${totalProfit.toStringAsFixed(2)} د.ج', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.green)),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Container(
+            width: double.infinity,
+            height: 52,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              gradient: const LinearGradient(
+                colors: [Color(0xFFB59AB2), Color(0xFFA2829F)],
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+              ),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x520A84FF),
+                  blurRadius: 18,
+                  offset: Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: cart.isEmpty || _isProcessing ? null : _checkout,
+                child: Center(
+                  child: _isProcessing 
+                      ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                      : const Text('دفع / إنهاء', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// حاوية قائمة السلة:
+  /// - على الحاسوب: `Expanded` تأخذ كل المساحة المتبقّية.
+  /// - على الهاتف (داخل تمرير): ارتفاع مرن بحدّ أقصى، حتى لا تبتلع القائمة
+  ///   مساحة المجموع وزر الدفع.
+  Widget _cartItemsContainer({required bool scrollable, required Widget child}) {
+    if (!scrollable) return Expanded(child: child);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 60, maxHeight: 260),
+      child: child,
+    );
+  }
+
+  Widget _buildProductsArea(BuildContext context) {
+    return GlassContainer(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.8),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.white),
+                  ),
+                  child: TextField(
+                    controller: _barcodeController,
+                    focusNode: _focusNode,
+                    textInputAction: TextInputAction.search,
+                    style: const TextStyle(color: Color(0xFF4A3546)),
+                    decoration: InputDecoration(
+                      hintText: 'ابحث بالاسم أو الباركود...',
+                      hintStyle: const TextStyle(color: Colors.grey),
+                      border: InputBorder.none,
+                      prefixIcon: const Icon(Icons.search, color: Colors.grey),
+                      suffixIcon: _searchQuery.isEmpty
+                          ? null
+                          : IconButton(
+                              icon: const Icon(Icons.clear, color: Colors.grey),
+                              onPressed: () {
+                                _barcodeController.clear();
+                                setState(() => _searchQuery = '');
+                              },
+                            ),
+                      contentPadding:
+                          const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    ),
+                    onChanged: (value) => setState(() => _searchQuery = value),
+                    onSubmitted: _processBarcode,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              GlassContainer(
+                width: 52, height: 52,
+                borderRadius: BorderRadius.circular(12),
+                child: IconButton(
+                  icon: const Icon(Icons.qr_code_scanner, color: Color(0xFFA2829F)),
+                  tooltip: 'مسح متواصل بالكاميرا',
+                  onPressed: () async {
+                    // مسح متواصل: كل منتج يُمسح يدخل السلة مباشرة، والسلة
+                    // تُزامَن آنياً مع بقية الأجهزة (الهاتف ↔ الحاسوب).
+                    _isScannerOpen = true;
+                    await showDialog<void>(
+                      context: context,
+                      builder: (context) => c_dialog.BarcodeScannerDialog(
+                        onDetected: _processBarcode,
+                      ),
+                    );
+                    _isScannerOpen = false;
+                    _refocusBarcodeField();
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          Text(
+            _searchQuery.trim().isEmpty ? 'المنتجات السريعة' : 'نتائج البحث',
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: _QuickProductsGrid(query: _searchQuery),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showGlobalDiscountDialog(BuildContext context, WidgetRef ref) {
+    final controller = TextEditingController(text: ref.read(globalDiscountProvider).toString());
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تخفيض على إجمالي السلة'),
+        content: TextField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'قيمة التخفيض (د.ج)'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          ElevatedButton(
+            onPressed: () {
+              final val = double.tryParse(controller.text) ?? 0.0;
+              ref.read(globalDiscountProvider.notifier).updateDiscount(val);
+              Navigator.pop(ctx);
+            },
+            child: const Text('تطبيق'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showItemDiscountDialog(BuildContext context, WidgetRef ref, SaleItem item) {
+    final controller = TextEditingController(text: item.unitPrice.toString());
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تعديل سعر المنتج'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('السعر الأصلي: ${item.product.sellPrice} د.ج'),
+            const SizedBox(height: 16),
+            TextField(
+              controller: controller,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'السعر الجديد بعد التخفيض'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          ElevatedButton(
+            onPressed: () {
+              final newPrice = double.tryParse(controller.text) ?? item.unitPrice;
+              ref.read(cartProvider.notifier).updatePrice(item.product, newPrice);
+              Navigator.pop(ctx);
+            },
+            child: const Text('تطبيق'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _processCreditSale(
+    double total,
+    List<SaleItem> cart,
+    double discount,
+    CustomerSelection selection,
+  ) async {
+    final amountPaid = await showDialog<double>(
+      context: context,
+      builder: (context) => _CreditAmountDialog(
+        total: total,
+        customerName: selection.name,
+      ),
+    );
+    if (amountPaid == null || !mounted) return;
+
+    setState(() => _isProcessing = true);
+    try {
+      final customer = await _resolveCustomer(selection);
+
+      // البحث عن حساب كريدي بنفس الاسم، وإلا ننشئ حساباً جديداً.
+      final accounts = ref.read(creditAccountsProvider).value ?? const <CreditAccount>[];
+      final normalized = selection.name.trim().toLowerCase();
+      CreditAccount? existingAccount;
+      for (final account in accounts) {
+        if (account.customerName.trim().toLowerCase() == normalized) {
+          existingAccount = account;
+          break;
+        }
+      }
+
+      final String finalAccountId = existingAccount?.id ?? const Uuid().v4();
+
+      if (existingAccount == null) {
+        final account = CreditAccount(
+          id: finalAccountId,
+          customerName: selection.name.trim(),
+          phoneNumber: '',
+          totalDebt: total,
+          paidAmount: amountPaid,
+          createdAt: DateTime.now(),
+        );
+        ref.read(creditRepositoryProvider).createAccount(account); // Optimistic UI: Don't await
+      } else {
+        final storeId = ref.read(storeIdProvider) ?? '';
+        FirebaseFirestore.instance
+            .collection('stores')
+            .doc(storeId)
+            .collection('credit_accounts')
+            .doc(finalAccountId)
+            .update({
+          'totalDebt': FieldValue.increment(total),
+          'paidAmount': FieldValue.increment(amountPaid),
+        });
+      }
+
+      final cashierId = ref.read(currentUserProvider).value?.uid ?? 'unknown';
+
+      final sale = Sale(
+        id: const Uuid().v4(),
+        items: cart,
+        totalAmount: total,
+        discount: discount,
+        tax: 0,
+        paymentMethod: 'كريدي',
+        timestamp: DateTime.now(),
+        cashierId: cashierId,
+        customerId: customer?.id,
+        customerName: customer?.name ?? selection.name.trim(),
+        customerIsVip: customer?.isVip ?? selection.isVip,
+        creditAccountId: finalAccountId,
+      );
+      ref.read(salesRepositoryProvider).processSale(sale); // Optimistic UI: Don't await
+
+      if (customer != null) {
+        ref.read(customerRepositoryProvider).registerPurchase(
+              customerId: customer.id,
+              amount: total,
+              at: sale.timestamp,
+            );
+      }
+
+      if (amountPaid > 0) {
+        final storeId = ref.read(storeIdProvider) ?? '';
+        FirebaseFirestore.instance
+            .collection('stores')
+            .doc(storeId)
+            .collection('cashbox_transactions')
+            .doc(const Uuid().v4())
+            .set({
+          'type': 'Income',
+          'amount': amountPaid,
+          'note': 'دفعة أولى لكريدي مبيعات',
+          'timestamp': DateTime.now().toIso8601String(),
+          'userId': cashierId,
+        });
+      }
+
+      _finishSale('تم البيع (كريدي) بنجاح');
+      unawaited(_printReceiptSafely(
+        sale,
+        title: 'وصل بيع بالكريدي',
+        extraTotals: [
+          MapEntry('المدفوع الآن (د.ج)', amountPaid.toStringAsFixed(2)),
+          MapEntry('الباقي في الذمة (د.ج)', (total - amountPaid).toStringAsFixed(2)),
+        ],
+      ));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطأ: $e')));
+    } finally {
+      if (mounted) {
+        setState(() => _isProcessing = false);
+        _focusNode.requestFocus();
+      }
+    }
+  }
+
+  Future<void> _processReservationSale(
+    double total,
+    List<SaleItem> cart,
+    CustomerSelection selection,
+  ) async {
+    final depositAmount = await showDialog<double>(
+      context: context,
+      builder: (context) => _ReservationDepositDialog(
+        total: total,
+        customerName: selection.name,
+      ),
+    );
+    if (depositAmount == null || !mounted) return;
+
+    setState(() => _isProcessing = true);
+    try {
+      final customer = await _resolveCustomer(selection);
+
+      final res = Reservation(
+        id: const Uuid().v4(),
+        customerName: customer?.name ?? selection.name.trim(),
+        phoneNumber: '',
+        items: cart,
+        depositAmount: depositAmount,
+        totalAmount: total,
+        createdAt: DateTime.now(),
+        customerId: customer?.id ?? '',
+        customerIsVip: customer?.isVip ?? selection.isVip,
+      );
+
+      ref.read(reservationRepositoryProvider).createReservation(res); // Optimistic UI: Don't await
+
+      // وصل الحجز يُبنى من نفس بيانات الفاتورة حتى يحمل اسم المحل واسم الزبون.
+      final voucher = Sale(
+        id: res.id,
+        items: cart,
+        totalAmount: total,
+        discount: 0,
+        tax: 0,
+        paymentMethod: 'فارسمون',
+        timestamp: res.createdAt,
+        cashierId: ref.read(currentUserProvider).value?.uid ?? 'unknown',
+        customerId: customer?.id,
+        customerName: res.customerName,
+        customerIsVip: res.customerIsVip,
+      );
+
+      _finishSale('تم حجز الفارسمون بنجاح');
+      unawaited(_printReceiptSafely(
+        voucher,
+        title: 'وصل حجز (فارسمون)',
+        extraTotals: [
+          MapEntry('العربون المدفوع (د.ج)', depositAmount.toStringAsFixed(2)),
+          MapEntry('الباقي (د.ج)', (total - depositAmount).toStringAsFixed(2)),
+        ],
+      ));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطأ: $e')));
+    } finally {
+      if (mounted) {
+        setState(() => _isProcessing = false);
+        _focusNode.requestFocus();
+      }
+    }
+  }
+}
+
+class _QuickProductsGrid extends ConsumerWidget {
+  /// نص البحث: فارغ = عرض المنتجات السريعة فقط.
+  final String query;
+
+  const _QuickProductsGrid({this.query = ''});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final inventoryAsync = ref.watch(inventoryProvider);
+    final search = query.trim().toLowerCase();
+
+    return inventoryAsync.when(
+      data: (allProducts) {
+        if (allProducts.isEmpty) {
+          return const Center(child: Text('لا توجد منتجات', style: TextStyle(color: Colors.grey)));
+        }
+
+        // البحث يشمل كل المخزون بالاسم أو بالباركود. بدون بحث نعرض أول 20
+        // منتجاً كاختصار سريع فقط.
+        final List<Product> products;
+        if (search.isEmpty) {
+          products = allProducts.take(20).toList();
+        } else {
+          products = allProducts
+              .where((p) =>
+                  p.name.toLowerCase().contains(search) ||
+                  p.barcode.toLowerCase().contains(search))
+              .toList();
+        }
+
+        if (products.isEmpty) {
+          return const Center(
+            child: Text('لا يوجد منتج مطابق للبحث', style: TextStyle(color: Colors.grey)),
+          );
+        }
+
+        return GridView.builder(
+          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 180,
+            childAspectRatio: 0.9,
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+          ),
+          itemCount: products.length,
+          itemBuilder: (context, index) {
+            final product = products[index];
+            return GlassContainer(
+              padding: const EdgeInsets.all(12),
+              child: InkWell(
+                onTap: () {
+                  ref.read(cartProvider.notifier).addProduct(product);
+                },
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 50, height: 50,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFDF2F8),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Center(child: Icon(Icons.inventory_2_outlined, color: Color(0xFFBE185D))),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      product.name, 
+                      textAlign: TextAlign.center, 
+                      maxLines: 2, 
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${product.sellPrice} د.ج', 
+                      style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFA2829F), fontSize: 14),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, st) => Center(child: Text('خطأ: $e')),
+    );
+  }
+}
+
+class _PaymentDialog extends StatelessWidget {
+  final double total;
+
+  const _PaymentDialog({required this.total});
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: Colors.white.withOpacity(0.9),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: Colors.white.withOpacity(0.8))),
+      title: const Text('طريقة الدفع', style: TextStyle(fontWeight: FontWeight.bold)),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('المبلغ المطلوب: ${total.toStringAsFixed(2)} د.ج', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFFA2829F))),
+          const SizedBox(height: 24),
+          _buildPayOption(context, 'نقدًا', Icons.payments, 'نقدًا'),
+          const SizedBox(height: 8),
+          _buildPayOption(context, 'كريدي (آجل)', Icons.handshake, 'كريدي', color: Colors.orange),
+          const SizedBox(height: 8),
+          _buildPayOption(context, 'فارسمون (حجز)', Icons.bookmark, 'فارسمون', color: Colors.purple),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPayOption(BuildContext context, String title, IconData icon, String value, {Color color = const Color(0xFFA2829F)}) {
+    return InkWell(
+      onTap: () => Navigator.pop(context, value),
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          border: Border.all(color: Colors.grey.withOpacity(0.2)),
+          borderRadius: BorderRadius.circular(12),
+          color: Colors.white,
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: color),
+            const SizedBox(width: 12),
+            Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// بطاقة إدخال المبلغ المدفوع الآن في بيعة الكريدي.
+/// (اسم الزبون يُؤخذ من بطاقة الزبون التي تسبقها).
+class _CreditAmountDialog extends StatefulWidget {
+  final double total;
+  final String customerName;
+
+  const _CreditAmountDialog({required this.total, required this.customerName});
+
+  @override
+  State<_CreditAmountDialog> createState() => _CreditAmountDialogState();
+}
+
+class _CreditAmountDialogState extends State<_CreditAmountDialog> {
+  final _amountController = TextEditingController();
+  double _remaining = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _remaining = widget.total;
+    _amountController.addListener(_updateRemaining);
+  }
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  void _updateRemaining() {
+    final paid = double.tryParse(_amountController.text) ?? 0.0;
+    setState(() => _remaining = widget.total - paid);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('البيع كـ كريدي'),
+      content: SizedBox(
+        width: 400,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('الزبون: ${widget.customerName}',
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            Text('الإجمالي: ${widget.total.toStringAsFixed(2)} د.ج',
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _amountController,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'المبلغ المدفوع الآن (إن وجد)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.red.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('الباقي في الذمة:',
+                      style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red)),
+                  Text('${_remaining.toStringAsFixed(2)} د.ج',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, color: Colors.red, fontSize: 16)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+        ElevatedButton(
+          onPressed: () {
+            final amount = double.tryParse(_amountController.text) ?? 0.0;
+            Navigator.pop(context, amount);
+          },
+          child: const Text('تأكيد البيع'),
+        ),
+      ],
+    );
+  }
+}
+
+/// بطاقة إدخال العربون في حجز الفارسمون.
+class _ReservationDepositDialog extends StatefulWidget {
+  final double total;
+  final String customerName;
+
+  const _ReservationDepositDialog({required this.total, required this.customerName});
+
+  @override
+  State<_ReservationDepositDialog> createState() => _ReservationDepositDialogState();
+}
+
+class _ReservationDepositDialogState extends State<_ReservationDepositDialog> {
+  final _amountController = TextEditingController();
+  double _remaining = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _remaining = widget.total;
+    _amountController.addListener(_updateRemaining);
+  }
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  void _updateRemaining() {
+    final paid = double.tryParse(_amountController.text) ?? 0.0;
+    setState(() => _remaining = widget.total - paid);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('حجز فارسمون'),
+      content: SizedBox(
+        width: 400,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('الزبون: ${widget.customerName}',
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            Text('الإجمالي: ${widget.total.toStringAsFixed(2)} د.ج',
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _amountController,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'العربون المدفوع',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.red.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('كم بقي:',
+                      style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red)),
+                  Text('${_remaining.toStringAsFixed(2)} د.ج',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, color: Colors.red, fontSize: 16)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+        ElevatedButton(
+          onPressed: () {
+            final amount = double.tryParse(_amountController.text) ?? 0.0;
+            if (amount <= 0) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('الرجاء إدخال العربون المدفوع')),
+              );
+              return;
+            }
+            Navigator.pop(context, amount);
+          },
+          child: const Text('تأكيد الحجز'),
+        ),
+      ],
+    );
+  }
+}

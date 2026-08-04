@@ -1,0 +1,228 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
+import '../providers/credit_provider.dart';
+import '../../data/credit_repository.dart';
+import '../../domain/models/credit_account_model.dart';
+import '../../../../shared/widgets/app_navigation_drawer.dart';
+
+class CreditAccountsScreen extends ConsumerWidget {
+  const CreditAccountsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final accountsAsync = ref.watch(creditAccountsProvider);
+
+    return Scaffold(
+      drawer: const AppNavigationDrawer(),
+      appBar: AppBar(
+        title: const Text('حسابات الكريدي (الآجلة)'),
+      ),
+      body: accountsAsync.when(
+        data: (accounts) {
+          if (accounts.isEmpty) {
+            return const Center(child: Text('لا توجد حسابات آجلة'));
+          }
+          return ListView.builder(
+            itemCount: accounts.length,
+            itemBuilder: (context, index) {
+              final account = accounts[index];
+              final isSettled = account.remainingAmount <= 0;
+
+              return ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: isSettled ? Colors.green : Colors.orange,
+                  child: const Icon(Icons.person, color: Colors.white),
+                ),
+                title: Text(account.customerName, style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text('المتبقي: ${account.remainingAmount.toStringAsFixed(2)} د.ج'),
+                trailing: const Icon(Icons.arrow_forward_ios),
+                onTap: () {
+                  _showAccountDetails(context, ref, account);
+                },
+              );
+            },
+          );
+        },
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, st) => Center(child: Text('خطأ: \$e')),
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => _showAddAccountDialog(context, ref),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+
+  void _showAddAccountDialog(BuildContext context, WidgetRef ref) {
+    final nameController = TextEditingController();
+    final phoneController = TextEditingController();
+    final debtController = TextEditingController();
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('إضافة حساب جديد'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: nameController, decoration: const InputDecoration(labelText: 'اسم العميل')),
+            TextField(controller: phoneController, decoration: const InputDecoration(labelText: 'رقم الهاتف')),
+            TextField(
+              controller: debtController,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'قيمة الدين الأولية (إن وجدت)'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+          ElevatedButton(
+            onPressed: () async {
+              if (nameController.text.isNotEmpty) {
+                final account = CreditAccount(
+                  id: const Uuid().v4(),
+                  customerName: nameController.text.trim(),
+                  phoneNumber: phoneController.text.trim(),
+                  totalDebt: double.tryParse(debtController.text) ?? 0.0,
+                  paidAmount: 0.0,
+                  createdAt: DateTime.now(),
+                );
+                await ref.read(creditRepositoryProvider).createAccount(account);
+                if (context.mounted) Navigator.pop(context);
+              }
+            },
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showAccountDetails(BuildContext context, WidgetRef ref, CreditAccount account) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) {
+        return Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+          child: SizedBox(
+            height: MediaQuery.of(context).size.height * 0.7,
+            child: Column(
+              children: [
+                AppBar(
+                  title: Text(account.customerName),
+                  automaticallyImplyLeading: false,
+                  actions: [
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline, color: Colors.red),
+                      tooltip: 'حذف الحساب',
+                      onPressed: () async {
+                        final confirm = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('تأكيد الحذف'),
+                            content: const Text('هل أنت متأكد من حذف هذا الحساب نهائياً؟'),
+                            actions: [
+                              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+                              TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حذف', style: TextStyle(color: Colors.red))),
+                            ],
+                          ),
+                        );
+                        if (confirm == true) {
+                          await ref.read(creditRepositoryProvider).deleteAccount(account.id);
+                          if (context.mounted) Navigator.pop(context); // close bottom sheet
+                        }
+                      },
+                    ),
+                    IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(16.0),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('إجمالي الدين'),
+                          Text(account.totalDebt.toStringAsFixed(2), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                        ],
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('المدفوع'),
+                          Text(account.paidAmount.toStringAsFixed(2), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.green)),
+                        ],
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('المتبقي'),
+                          Text(account.remainingAmount.toStringAsFixed(2), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.red)),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(),
+                if (account.remainingAmount > 0)
+                  Padding(
+                    padding: const EdgeInsets.all(8.0),
+                    child: ElevatedButton.icon(
+                      onPressed: () => _showAddPaymentDialog(context, ref, account),
+                      icon: const Icon(Icons.payment),
+                      label: const Text('تسجيل دفعة جديدة'),
+                    ),
+                  ),
+                const Expanded(child: Center(child: Text('سجل الدفعات سيظهر هنا (يتطلب صفحة تفصيلية)'))),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _showAddPaymentDialog(BuildContext context, WidgetRef ref, CreditAccount account) {
+    final amountController = TextEditingController();
+    
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('تسجيل دفعة'),
+        content: TextField(
+          controller: amountController,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'المبلغ'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+          ElevatedButton(
+            onPressed: () async {
+              final amount = double.tryParse(amountController.text) ?? 0;
+              if (amount > 0) {
+                final payment = CreditPayment(
+                  id: const Uuid().v4(),
+                  accountId: account.id,
+                  amountPaid: amount,
+                  timestamp: DateTime.now(),
+                  cashierId: 'current_user',
+                  note: 'دفعة نقدية',
+                );
+                await ref.read(creditRepositoryProvider).addPayment(payment);
+                if (context.mounted) {
+                  Navigator.pop(context); // close dialog
+                  Navigator.pop(context); // close bottom sheet
+                }
+              }
+            },
+            child: const Text('تأكيد'),
+          ),
+        ],
+      ),
+    );
+  }
+}

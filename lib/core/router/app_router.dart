@@ -1,0 +1,169 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import '../../features/inventory/presentation/screens/inventory_screen.dart';
+import '../../features/inventory/presentation/screens/add_product_screen.dart';
+import '../../features/inventory/presentation/screens/image_migration_screen.dart';
+import '../../features/inventory/domain/models/product_model.dart';
+import '../../features/sales/presentation/screens/sales_screen.dart';
+import '../../features/cashbox/presentation/screens/cashbox_screen.dart';
+import '../../features/credit/presentation/screens/credit_accounts_screen.dart';
+import '../../features/reports/presentation/screens/reports_screen.dart';
+import '../../features/ai_assistant/presentation/screens/ai_assistant_screen.dart';
+import '../../features/reservations/presentation/screens/reservations_screen.dart';
+import '../../features/auth/presentation/screens/login_screen.dart';
+import '../../features/auth/presentation/providers/auth_provider.dart';
+import '../../features/employees/presentation/screens/employees_screen.dart';
+import '../../features/employees/presentation/screens/employee_details_screen.dart';
+import '../../features/auth/domain/models/user_model.dart';
+import '../../features/expenses/presentation/screens/expenses_screen.dart';
+import '../../features/expenses/presentation/screens/expense_details_screen.dart';
+import '../../features/expenses/domain/models/expense_account_model.dart';
+import '../../features/customers/presentation/screens/customers_screen.dart';
+import '../../features/customers/presentation/screens/customer_details_screen.dart';
+import '../../features/customers/domain/models/customer_model.dart';
+
+class RouterNotifier extends ChangeNotifier {
+  final Ref _ref;
+  RouterNotifier(this._ref) {
+    _ref.listen(authStateProvider, (_, __) => notifyListeners());
+    _ref.listen(currentUserProvider, (_, __) => notifyListeners());
+  }
+}
+
+final routerNotifierProvider = Provider<RouterNotifier>((ref) {
+  return RouterNotifier(ref);
+});
+
+final appRouterProvider = Provider<GoRouter>((ref) {
+  final notifier = ref.read(routerNotifierProvider);
+
+  return GoRouter(
+    initialLocation: '/sales',
+    refreshListenable: notifier,
+    redirect: (context, state) {
+      final authState = ref.read(authStateProvider);
+      final userState = ref.read(currentUserProvider);
+
+      // Use FirebaseAuth synchronously to avoid stream race conditions on login
+      final isLoggedIn = FirebaseAuth.instance.currentUser != null;
+      final isLoggingIn = state.matchedLocation == '/login';
+
+      if (!isLoggedIn && !isLoggingIn) return '/login';
+      
+      // If we are logged in and on the login page, redirect immediately 
+      // without waiting for the user data to finish loading.
+      if (isLoggedIn && isLoggingIn) {
+        return '/sales';
+      }
+
+      // Do not block on isAuthLoading here. If Firestore is offline or empty cache, 
+      // userState.isLoading could block navigation indefinitely.
+
+      // RBAC Check for employees
+      final user = userState.value;
+      if (user != null && !user.isAdmin) {
+        if (state.matchedLocation.startsWith('/employees')) return '/sales';
+        
+        final allowed = user.allowedScreens;
+        final currentRoute = state.matchedLocation;
+        
+        bool hasAccess = allowed.any((route) => currentRoute.startsWith(route));
+        
+        if (!hasAccess && currentRoute != '/login') {
+          if (allowed.isNotEmpty) {
+            return allowed.first;
+          } else {
+            return '/login';
+          }
+        }
+      }
+
+      return null;
+    },
+    routes: [
+      GoRoute(
+        path: '/login',
+        builder: (context, state) => const LoginScreen(),
+      ),
+      GoRoute(
+        path: '/employees',
+        builder: (context, state) => const EmployeesScreen(),
+      ),
+      GoRoute(
+        path: '/employees/:id',
+        builder: (context, state) {
+          final employee = state.extra as UserModel;
+          return EmployeeDetailsScreen(employee: employee);
+        },
+      ),
+      GoRoute(
+        path: '/inventory',
+        builder: (context, state) => const InventoryScreen(),
+      ),
+      GoRoute(
+        path: '/inventory/add',
+        builder: (context, state) => const AddProductScreen(),
+      ),
+      GoRoute(
+        path: '/inventory/migrate-images',
+        builder: (context, state) => const ImageMigrationScreen(),
+      ),
+      GoRoute(
+        path: '/inventory/edit',
+        builder: (context, state) {
+          final product = state.extra as Product?;
+          return AddProductScreen(product: product);
+        },
+      ),
+      GoRoute(
+        path: '/sales',
+        builder: (context, state) => const SalesScreen(),
+      ),
+      GoRoute(
+        path: '/cashbox',
+        builder: (context, state) => const CashboxScreen(),
+      ),
+      GoRoute(
+        path: '/credit',
+        builder: (context, state) => const CreditAccountsScreen(),
+      ),
+      GoRoute(
+        path: '/customers',
+        builder: (context, state) => const CustomersScreen(),
+      ),
+      GoRoute(
+        path: '/customers/:id',
+        builder: (context, state) {
+          final customer = state.extra as Customer;
+          return CustomerDetailsScreen(customer: customer);
+        },
+      ),
+      GoRoute(
+        path: '/reservations',
+        builder: (context, state) => const ReservationsScreen(),
+      ),
+      GoRoute(
+        path: '/reports',
+        builder: (context, state) => const ReportsScreen(),
+      ),
+      GoRoute(
+        path: '/ai',
+        builder: (context, state) => const AiAssistantScreen(),
+      ),
+      GoRoute(
+        path: '/expenses',
+        builder: (context, state) => const ExpensesScreen(),
+      ),
+      GoRoute(
+        path: '/expenses/:id',
+        builder: (context, state) {
+          final account = state.extra as ExpenseAccount;
+          return ExpenseDetailsScreen(account: account);
+        },
+      ),
+    ],
+  );
+});
+

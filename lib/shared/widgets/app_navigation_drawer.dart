@@ -1,0 +1,207 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../features/auth/presentation/providers/auth_provider.dart';
+import '../../features/auth/data/auth_repository.dart';
+
+class AppNavigationDrawer extends ConsumerWidget {
+  const AppNavigationDrawer({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final location = GoRouterState.of(context).uri.toString();
+    final user = ref.watch(currentUserProvider).value;
+
+    if (user == null) {
+      return const Drawer(child: Center(child: CircularProgressIndicator()));
+    }
+
+    final isAdmin = user.isAdmin;
+    final allowed = user.allowedScreens;
+
+    bool canSee(String route) {
+      if (isAdmin) return true;
+      return allowed.any((r) => route.startsWith(r));
+    }
+
+    return Drawer(
+      child: Column(
+        children: [
+          Expanded(
+            child: ListView(
+              padding: EdgeInsets.zero,
+              children: [
+                Container(
+                  color: Theme.of(context).colorScheme.primary,
+                  padding: EdgeInsets.only(
+                    top: MediaQuery.of(context).padding.top + 24,
+                    bottom: 16,
+                    left: 16,
+                    right: 16,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Image.asset(
+                          'assets/images/logo_bg2.png',
+                          height: 80,
+                          errorBuilder: (context, error, stackTrace) => const Icon(Icons.storefront, size: 64, color: Colors.white),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text('Taha Boutique', style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
+                      Text(user.name, style: const TextStyle(color: Colors.white70, fontSize: 14)),
+                    ],
+                  ),
+                ),
+                if (isAdmin)
+                  _DrawerItem(
+                    icon: Icons.manage_accounts,
+                    title: 'الخدام',
+                    isSelected: location.startsWith('/employees'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      context.go('/employees');
+                    },
+                  ),
+                if (canSee('/sales'))
+                  _DrawerItem(
+                    icon: Icons.shopping_cart,
+                    title: 'البيع',
+                    isSelected: location == '/sales',
+                    onTap: () {
+                      Navigator.pop(context);
+                      context.go('/sales');
+                    },
+                  ),
+                if (canSee('/inventory'))
+                  _DrawerItem(
+                    icon: Icons.inventory_2,
+                    title: 'المخزون',
+                    isSelected: location.startsWith('/inventory'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      context.go('/inventory');
+                    },
+                  ),
+                if (canSee('/customers'))
+                  _DrawerItem(
+                    icon: Icons.groups,
+                    title: 'الزبائن',
+                    isSelected: location.startsWith('/customers'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      context.go('/customers');
+                    },
+                  ),
+                if (canSee('/credit'))
+                  _DrawerItem(
+                    icon: Icons.people,
+                    title: 'الكريديات',
+                    isSelected: location == '/credit',
+                    onTap: () {
+                      Navigator.pop(context);
+                      context.go('/credit');
+                    },
+                  ),
+                if (canSee('/reservations'))
+                  _DrawerItem(
+                    icon: Icons.bookmark_border,
+                    title: 'الفارسمون',
+                    isSelected: location == '/reservations',
+                    onTap: () {
+                      Navigator.pop(context);
+                      context.go('/reservations');
+                    },
+                  ),
+                if (canSee('/cashbox'))
+                  _DrawerItem(
+                    icon: Icons.account_balance_wallet,
+                    title: 'لكاس',
+                    isSelected: location == '/cashbox',
+                    onTap: () {
+                      Navigator.pop(context);
+                      context.go('/cashbox');
+                    },
+                  ),
+                if (canSee('/reports'))
+                  _DrawerItem(
+                    icon: Icons.bar_chart,
+                    title: 'لاروسات',
+                    isSelected: location == '/reports',
+                    onTap: () {
+                      Navigator.pop(context);
+                      context.go('/reports');
+                    },
+                  ),
+                if (canSee('/ai'))
+                  _DrawerItem(
+                    icon: Icons.smart_toy,
+                    title: 'الدكاء الاستناعي',
+                    isSelected: location == '/ai',
+                    onTap: () {
+                      Navigator.pop(context);
+                      context.go('/ai');
+                    },
+                  ),
+                if (isAdmin)
+                  _DrawerItem(
+                    icon: Icons.receipt_long,
+                    title: 'المصروف',
+                    isSelected: location.startsWith('/expenses'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      context.go('/expenses');
+                    },
+                  ),
+              ],
+            ),
+          ),
+          const Divider(),
+          ListTile(
+            leading: const Icon(Icons.logout, color: Colors.red),
+            title: const Text('تسجيل الخروج', style: TextStyle(color: Colors.red)),
+            onTap: () async {
+              Navigator.pop(context);
+              await ref.read(authRepositoryProvider).signOut();
+            },
+          ),
+          const SizedBox(height: 16),
+        ],
+      ),
+    );
+  }
+}
+
+class _DrawerItem extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _DrawerItem({
+    required this.icon,
+    required this.title,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      leading: Icon(icon, color: isSelected ? Theme.of(context).colorScheme.primary : Colors.grey[700]),
+      title: Text(
+        title,
+        style: TextStyle(
+          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+          color: isSelected ? Theme.of(context).colorScheme.primary : Colors.black87,
+        ),
+      ),
+      selected: isSelected,
+      selectedTileColor: Theme.of(context).colorScheme.primaryContainer.withOpacity(0.3),
+      onTap: onTap,
+    );
+  }
+}
