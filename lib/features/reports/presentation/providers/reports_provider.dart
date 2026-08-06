@@ -63,3 +63,68 @@ final filteredSalesTotalProvider = Provider<double>((ref) {
 final todaySalesTotalProvider = Provider<double>((ref) {
   return ref.watch(filteredSalesTotalProvider);
 });
+
+/// الفائدة الخام في الفترة = (سعر البيع − سعر الشراء) × الكمية.
+final filteredProfitProvider = Provider<double>((ref) {
+  final sales = ref.watch(filteredSalesProvider);
+  return sales.fold(0.0, (sum, sale) {
+    return sum +
+        sale.items.fold<double>(
+          0.0,
+          (s, item) => s + ((item.unitPrice - item.product.purchasePrice) * item.quantity),
+        );
+  });
+});
+
+/// رأس المال المُباع في الفترة = تكلفة شراء البضاعة التي بيعت.
+final filteredSoldCapitalProvider = Provider<double>((ref) {
+  final sales = ref.watch(filteredSalesProvider);
+  return sales.fold(0.0, (sum, sale) {
+    return sum +
+        sale.items.fold<double>(
+          0.0,
+          (s, item) => s + (item.product.purchasePrice * item.quantity),
+        );
+  });
+});
+
+/// كل المصاريف والسحوبات من صندوق النقود داخل الفترة.
+///
+/// يشمل كل ما خرج من الصندوق: مصاريف، سحوبات، رواتب، إغلاق الصندوق.
+final filteredExpensesProvider = StreamProvider<double>((ref) {
+  final storeId = ref.watch(storeIdProvider);
+  if (storeId == null || storeId.isEmpty) return Stream.value(0.0);
+
+  final start = ref.watch(reportStartDateProvider);
+  final end = ref.watch(reportEndDateProvider);
+
+  return FirebaseFirestore.instance
+      .collection('stores')
+      .doc(storeId)
+      .collection('cashbox_transactions')
+      .snapshots()
+      .map((snapshot) {
+    double total = 0;
+    for (final doc in snapshot.docs) {
+      final data = doc.data();
+      final type = data['type'] as String? ?? '';
+      // كل ما ليس دخلاً يُعتبر خروجاً من الصندوق.
+      if (type == 'Income' || type == 'Initial') continue;
+
+      final rawDate = data['timestamp'];
+      final date = rawDate is String ? DateTime.tryParse(rawDate) : null;
+      if (date == null) continue;
+      if (date.isBefore(start) || date.isAfter(end)) continue;
+
+      total += (data['amount'] ?? 0).toDouble();
+    }
+    return total;
+  });
+});
+
+/// الفائدة الصافية = الفائدة الخام − كل المصاريف والسحوبات في نفس الفترة.
+final netProfitProvider = Provider<double>((ref) {
+  final gross = ref.watch(filteredProfitProvider);
+  final expenses = ref.watch(filteredExpensesProvider).value ?? 0.0;
+  return gross - expenses;
+});

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/auth/data/auth_repository.dart';
+import '../../features/orders/presentation/providers/orders_provider.dart';
 
 class AppNavigationDrawer extends ConsumerWidget {
   const AppNavigationDrawer({super.key});
@@ -84,6 +85,17 @@ class AppNavigationDrawer extends ConsumerWidget {
                     onTap: () {
                       Navigator.pop(context);
                       context.go('/inventory');
+                    },
+                  ),
+                if (canSee('/orders'))
+                  _DrawerItem(
+                    icon: Icons.shopping_bag,
+                    title: 'الطلبات',
+                    isSelected: location.startsWith('/orders'),
+                    badgeCount: ref.watch(pendingOrdersCountProvider),
+                    onTap: () {
+                      Navigator.pop(context);
+                      context.go('/orders');
                     },
                   ),
                 if (canSee('/customers'))
@@ -181,23 +193,46 @@ class _DrawerItem extends StatelessWidget {
   final bool isSelected;
   final VoidCallback onTap;
 
+  /// شارة عدد (مثل الطلبات بانتظار التأكيد). لا تظهر إذا كانت صفراً.
+  final int badgeCount;
+
   const _DrawerItem({
     required this.icon,
     required this.title,
     required this.isSelected,
     required this.onTap,
+    this.badgeCount = 0,
   });
 
   @override
   Widget build(BuildContext context) {
     return ListTile(
       leading: Icon(icon, color: isSelected ? Theme.of(context).colorScheme.primary : Colors.grey[700]),
-      title: Text(
-        title,
-        style: TextStyle(
-          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-          color: isSelected ? Theme.of(context).colorScheme.primary : Colors.black87,
-        ),
+      title: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              style: TextStyle(
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                color: isSelected ? Theme.of(context).colorScheme.primary : Colors.black87,
+              ),
+            ),
+          ),
+          if (badgeCount > 0)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: Colors.orange,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                '$badgeCount',
+                style: const TextStyle(
+                    color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+              ),
+            ),
+        ],
       ),
       selected: isSelected,
       selectedTileColor: Theme.of(context).colorScheme.primaryContainer.withOpacity(0.3),

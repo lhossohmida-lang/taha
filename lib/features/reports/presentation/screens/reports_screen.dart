@@ -10,6 +10,7 @@ import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../inventory/presentation/providers/inventory_provider.dart';
 import '../../../../shared/utils/receipt_service.dart';
 import '../../../../shared/widgets/invoice_preview_dialog.dart';
+import 'product_history_screen.dart';
 
 class ReportsScreen extends ConsumerStatefulWidget {
   const ReportsScreen({super.key});
@@ -168,6 +169,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     final end = ref.watch(reportEndDateProvider);
     final salesAsync = ref.watch(salesReportsProvider);
     final inventoryAsync = ref.watch(inventoryProvider);
+    final periodExpenses = ref.watch(filteredExpensesProvider).value ?? 0.0;
+    final netProfit = ref.watch(netProfitProvider);
+    final soldCapital = ref.watch(filteredSoldCapitalProvider);
 
     // Calculate total profit
     final totalProfit = sales.fold<double>(0.0, (sum, sale) {
@@ -190,6 +194,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         backgroundColor: Colors.white,
         elevation: 0,
         actions: [
+          IconButton(
+            icon: const Icon(Icons.manage_search, color: Color(0xFFA2829F)),
+            tooltip: 'بحث عن منتج في كل السجل',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const ProductHistoryScreen()),
+            ),
+          ),
           IconButton(
             icon: const Icon(Icons.delete_sweep_outlined, color: Colors.red),
             tooltip: 'حذف السجلات القديمة',
@@ -281,6 +292,30 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                             title: 'راس المال',
                             value: '${totalCapital.toStringAsFixed(2)} د.ج',
                             color: Colors.purple,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _StatCard(
+                            icon: Icons.savings,
+                            title: 'الفائدة بعد المصاريف',
+                            value: '${netProfit.toStringAsFixed(2)} د.ج',
+                            color: netProfit >= 0 ? Colors.teal : Colors.red,
+                            subtitle: 'المصاريف: ${periodExpenses.toStringAsFixed(2)} د.ج',
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: _StatCard(
+                            icon: Icons.shopping_cart_checkout,
+                            title: 'راس المال المباع',
+                            value: '${soldCapital.toStringAsFixed(2)} د.ج',
+                            color: Colors.indigo,
+                            subtitle: 'تكلفة شراء ما بيع',
                           ),
                         ),
                       ],
@@ -627,8 +662,15 @@ class _StatCard extends StatelessWidget {
   final String title;
   final String value;
   final Color color;
+  final String? subtitle;
 
-  const _StatCard({required this.icon, required this.title, required this.value, required this.color});
+  const _StatCard({
+    required this.icon,
+    required this.title,
+    required this.value,
+    required this.color,
+    this.subtitle,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -650,10 +692,18 @@ class _StatCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          Text(
-            value,
-            style: TextStyle(color: color, fontSize: 20, fontWeight: FontWeight.bold),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              value,
+              style: TextStyle(color: color, fontSize: 20, fontWeight: FontWeight.bold),
+            ),
           ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 2),
+            Text(subtitle!, style: TextStyle(color: color.withOpacity(0.75), fontSize: 10)),
+          ],
         ],
       ),
     );

@@ -63,7 +63,17 @@ class ExpensesScreen extends ConsumerWidget {
                                 ),
                                 title: Text(account.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
                                 subtitle: Text('إجمالي المصاريف: ${account.totalExpenses.toStringAsFixed(2)} د.ج'),
-                                trailing: const Icon(Icons.chevron_right),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                      tooltip: 'حذف حساب المصروف',
+                                      onPressed: () => _confirmDeleteAccount(context, ref, account),
+                                    ),
+                                    const Icon(Icons.chevron_right),
+                                  ],
+                                ),
                                 onTap: () {
                                   context.push('/expenses/${account.id}', extra: account);
                                 },
@@ -83,6 +93,72 @@ class ExpensesScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _confirmDeleteAccount(
+    BuildContext context,
+    WidgetRef ref,
+    ExpenseAccount account,
+  ) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: Colors.red),
+            SizedBox(width: 8),
+            Expanded(child: Text('حذف حساب المصروف', style: TextStyle(color: Colors.red))),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('هل تريد حذف حساب «${account.name}»؟'),
+            const SizedBox(height: 10),
+            Text(
+              'إجمالي مصاريفه: ${account.totalExpenses.toStringAsFixed(2)} د.ج',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'الحركات المسجّلة في صندوق النقود تبقى كما هي ولا يتأثّر الرصيد.',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+            ),
+            icon: const Icon(Icons.delete_forever),
+            label: const Text('حذف نهائي'),
+            onPressed: () => Navigator.pop(ctx, true),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    try {
+      await ref.read(expenseRepositoryProvider).deleteExpenseAccount(account.id);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('تم حذف حساب «${account.name}» ✓'),
+          backgroundColor: Colors.green,
+        ));
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خطأ في الحذف: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
   }
 
   void _showAddAccountDialog(BuildContext context, WidgetRef ref) {

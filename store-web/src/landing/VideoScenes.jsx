@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronDown, Pause, Play } from 'lucide-react';
 import SceneVideo from './SceneVideo';
 import { SCENES } from './scenes.config';
-import { EASE, prefersReducedMotion } from '../lib/motion';
+import { prefersReducedMotion } from '../lib/motion';
 
 /** قفل يمنع القفز أكثر من مشهد واحد لكل إيماءة. */
 const SCROLL_LOCK_MS = 850;
@@ -133,21 +132,18 @@ export default function VideoScenes({ renderScene }) {
         </div>
       ))}
 
-      {/* محتوى المشهد */}
+      {/* محتوى المشهد.
+          لا نستعمل AnimatePresence هنا عمداً: مع React StrictMode كان العنصر
+          الخارج يعلق عند opacity:0 دون أن يُزال، فلا يُركَّب المشهد التالي.
+          تغيير الـkey يستبدل المحتوى فوراً ويشغّل حركة الدخول — والانتقال
+          البصري السلس تتكفّل به طبقات الخلفية المتلاشية. */}
       <div className="relative z-10 flex h-full items-center justify-center px-6 pb-24 pt-20">
-        <AnimatePresence mode="wait" custom={direction}>
-          <motion.div
-            key={scene.id}
-            custom={direction}
-            initial={{ opacity: 0, y: direction > 0 ? 26 : -26 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: direction > 0 ? -18 : 18 }}
-            transition={{ duration: 0.45, ease: EASE }}
-            className="w-full max-w-5xl"
-          >
-            {renderScene(scene, index)}
-          </motion.div>
-        </AnimatePresence>
+        <div
+          key={scene.id}
+          className={`w-full max-w-5xl ${direction > 0 ? 'scene-enter-down' : 'scene-enter-up'}`}
+        >
+          {renderScene(scene, index)}
+        </div>
       </div>
 
       {/* نقاط جانبية للقفز المباشر */}

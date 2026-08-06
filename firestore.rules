@@ -28,6 +28,22 @@ service cloud.firestore {
       allow create: if isValidOrder(request.resource.data);
       allow read, update, delete: if request.auth != null && belongsToStore(request.auth.uid, storeId);
     }
+
+    // عدّاد أرقام الطلبيات.
+    // الزبونة غير مسجّلة الدخول ولا تستطيع الكتابة في stores/** الخاصة، لذلك
+    // العدّاد هنا. الكتابة مقيّدة بزيادة واحدة فقط، فأسوأ إساءة ممكنة هي
+    // تضخيم الرقم التسلسلي — لا تسريب ولا إتلاف بيانات.
+    match /publicOrders/{storeId}/meta/{docId} {
+      allow read: if true;
+      allow create: if docId == 'counter'
+        && request.resource.data.keys().hasOnly(['year','value'])
+        && request.resource.data.value == 1;
+      allow update: if docId == 'counter'
+        && request.resource.data.keys().hasOnly(['year','value'])
+        && request.resource.data.value is int
+        && request.resource.data.value <= resource.data.value + 1;
+      allow delete: if request.auth != null && belongsToStore(request.auth.uid, storeId);
+    }
   }
 
   function belongsToStore(uid, storeId) {

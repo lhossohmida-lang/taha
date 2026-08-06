@@ -29,6 +29,8 @@ dependencies:
   # على ويندوز (مجرّد غلاف حول file_selector)، فلا بديل عن الضغط يدوياً.
   image: ^4.5.4
   http: ^1.5.0
+  # أزرار الاتصال وواتساب في شاشة الطلبات
+  url_launcher: ^6.3.1
   barcode_widget: ^2.0.4
   pdf: ^3.13.0
   printing: ^5.15.0

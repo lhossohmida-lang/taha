@@ -156,6 +156,45 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
               onChanged: (value) => setState(() => _query = value),
             ),
           ),
+          // إحصاءات المخزون: عدد الأنواع ومجموع القطع
+          inventoryAsync.maybeWhen(
+            data: (all) {
+              final shown = _filter(all);
+              final isFiltered = _query.trim().isNotEmpty;
+              final types = shown.length;
+              final units = shown.fold<int>(0, (sum, p) => sum + p.quantity);
+              final lowStock = shown.where((p) => p.quantity <= p.minQuantity).length;
+
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                child: Row(
+                  children: [
+                    _InventoryStat(
+                      label: isFiltered ? 'أنواع (نتائج البحث)' : 'عدد الأنواع',
+                      value: '$types',
+                      icon: Icons.category_outlined,
+                      color: const Color(0xFFA2829F),
+                    ),
+                    const SizedBox(width: 8),
+                    _InventoryStat(
+                      label: 'مجموع القطع',
+                      value: '$units',
+                      icon: Icons.inventory_2_outlined,
+                      color: const Color(0xFFC6A449),
+                    ),
+                    const SizedBox(width: 8),
+                    _InventoryStat(
+                      label: 'قارب النفاد',
+                      value: '$lowStock',
+                      icon: Icons.warning_amber_rounded,
+                      color: lowStock > 0 ? Colors.orange : Colors.green,
+                    ),
+                  ],
+                ),
+              );
+            },
+            orElse: () => const SizedBox.shrink(),
+          ),
           Expanded(
             child: inventoryAsync.when(
               data: (allProducts) {
@@ -235,6 +274,61 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
       floatingActionButton: FloatingActionButton(
         onPressed: () => context.push('/inventory/add'),
         child: const Icon(Icons.add),
+      ),
+    );
+  }
+}
+
+class _InventoryStat extends StatelessWidget {
+  final String label;
+  final String value;
+  final IconData icon;
+  final Color color;
+
+  const _InventoryStat({
+    required this.label,
+    required this.value,
+    required this.icon,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        decoration: BoxDecoration(
+          color: color.withOpacity(0.08),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: color.withOpacity(0.22)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 14, color: color),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(fontSize: 10, color: color, fontWeight: FontWeight.w600),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 3),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                value,
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: color),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

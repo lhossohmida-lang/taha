@@ -23,6 +23,8 @@ import '../../features/expenses/domain/models/expense_account_model.dart';
 import '../../features/customers/presentation/screens/customers_screen.dart';
 import '../../features/customers/presentation/screens/customer_details_screen.dart';
 import '../../features/customers/domain/models/customer_model.dart';
+import '../../features/orders/presentation/screens/orders_screen.dart';
+import '../../features/orders/presentation/screens/order_details_screen.dart';
 
 class RouterNotifier extends ChangeNotifier {
   final Ref _ref;
@@ -128,6 +130,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/credit',
         builder: (context, state) => const CreditAccountsScreen(),
+      ),
+      GoRoute(
+        path: '/orders',
+        builder: (context, state) => const OrdersScreen(),
+      ),
+      GoRoute(
+        path: '/orders/:id',
+        builder: (context, state) =>
+            OrderDetailsScreen(orderId: state.pathParameters['id']!),
       ),
       GoRoute(
         path: '/customers',

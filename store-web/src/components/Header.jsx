@@ -27,7 +27,7 @@ export default function Header() {
           {open ? <X size={20} /> : <Menu size={20} />}
         </button>
 
-        <Link to="/" className="flex flex-col leading-none">
+        <Link to="/" className="flex min-h-11 flex-col justify-center leading-none">
           <span className="font-display text-xl text-ink">محل طه</span>
           <span className="text-[10px] tracking-wider text-muted">للألبسة النسائية</span>
         </Link>

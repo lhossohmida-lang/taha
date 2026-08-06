@@ -152,6 +152,7 @@ class _AddEmployeeDialogState extends ConsumerState<_AddEmployeeDialog> {
     '/sales': 'نقطة البيع',
     '/inventory': 'المخزون',
     '/cashbox': 'لكاس',
+    '/orders': 'الطلبات (المتجر الإلكتروني)',
     '/customers': 'الزبائن',
     '/credit': 'الكريديات',
     '/reservations': 'الفارسمون (الحجز)',
