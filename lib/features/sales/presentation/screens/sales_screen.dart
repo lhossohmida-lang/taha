@@ -10,10 +10,12 @@ import '../../../inventory/data/product_repository.dart';
 import '../../../inventory/domain/models/product_model.dart';
 import '../../domain/models/sale_model.dart';
 import '../../data/sales_repository.dart';
+import '../../data/held_cart_repository.dart';
 import '../../../../shared/widgets/barcode_scanner_dialog.dart' as c_dialog;
 import '../../../../shared/widgets/glass_container.dart';
 import '../../../../shared/widgets/app_navigation_drawer.dart';
 import '../../../../shared/utils/receipt_service.dart';
+import '../../../settings/data/settings_repository.dart';
 import '../../../credit/domain/models/credit_account_model.dart';
 import '../../../credit/presentation/providers/credit_provider.dart';
 import '../../../credit/data/credit_repository.dart';
@@ -124,29 +126,44 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     _refocusBarcodeField();
   }
 
-  void _checkout() async {
+  /// الزر الرئيسي = بيع نقدي مباشر بلا نافذة اختيار نوع الطلب.
+  /// الكريدي والفارسمون والانتظار لها أزرارها أعلى السلة.
+  void _checkout() => _startSale('نقدًا');
+
+  Future<void> _startSale(String paymentMethod) async {
     final cart = ref.read(cartProvider);
     if (cart.isEmpty) return;
 
     final subtotal = ref.read(cartProvider.notifier).totalAmount;
-    final discount = ref.read(globalDiscountProvider);
-    final total = subtotal - discount;
+    final manualDiscount = ref.read(globalDiscountProvider);
 
-    // 1) بطاقة اختيار نوع الطلب (نقدًا / كريدي / فارسمون)
-    final paymentMethod = await showDialog<String>(
-      context: context,
-      builder: (context) => _PaymentDialog(total: total),
-    );
-    if (paymentMethod == null || !mounted) return;
-
-    // 2) بطاقة كتابة اسم الزبون + زر تحديده كزبون VIP
     final selection = await showCustomerSelectDialog(
       context,
       paymentMethod: paymentMethod,
-      // الكريدي والفارسمون يحتاجان اسم الزبون إجبارياً
       allowSkip: paymentMethod == 'نقدًا',
     );
     if (selection == null || !mounted) return;
+
+    // تخفيض VIP يُضاف فوق أي تخفيض يدوي.
+    double discount = manualDiscount;
+    double vipDiscount = 0;
+    if (selection.isVip) {
+      final percent = ref.read(vipDiscountPercentProvider);
+      if (percent > 0) {
+        vipDiscount = subtotal * percent / 100;
+        discount += vipDiscount;
+      }
+    }
+    if (discount > subtotal) discount = subtotal;
+    final total = subtotal - discount;
+
+    if (vipDiscount > 0 && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('تخفيض VIP: ${vipDiscount.toStringAsFixed(2)} د.ج'),
+        backgroundColor: const Color(0xFFB8860B),
+        duration: const Duration(seconds: 2),
+      ));
+    }
 
     switch (paymentMethod) {
       case 'كريدي':
@@ -157,6 +174,198 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
         break;
       default:
         await _processCashSale(paymentMethod, total, cart, discount, selection);
+    }
+  }
+
+  /// تعليق السلة باسم زبونة لتعود إليها لاحقاً.
+  Future<void> _holdCart() async {
+    final cart = ref.read(cartProvider);
+    if (cart.isEmpty) return;
+
+    final nameController = TextEditingController();
+    final noteController = TextEditingController();
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.pause_circle_outline, color: Colors.blue),
+            SizedBox(width: 8),
+            Text('تعليق السلة'),
+          ],
+        ),
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'تُحفظ المنتجات باسم الزبونة وتُفرَّغ السلة، وتستعيدها متى عادت.',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: nameController,
+                autofocus: true,
+                decoration: const InputDecoration(
+                    labelText: 'اسم الزبونة', border: OutlineInputBorder()),
+                onSubmitted: (_) => Navigator.pop(ctx, true),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: noteController,
+                decoration: const InputDecoration(
+                    labelText: 'ملاحظة (اختياري)', border: OutlineInputBorder()),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تعليق')),
+        ],
+      ),
+    );
+
+    if (ok != true || !mounted) return;
+    final name = nameController.text.trim();
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('الرجاء كتابة اسم الزبونة')),
+      );
+      return;
+    }
+
+    try {
+      await ref.read(heldCartRepositoryProvider).hold(
+            customerName: name,
+            items: cart,
+            discount: ref.read(globalDiscountProvider),
+            note: noteController.text,
+          );
+      ref.read(cartProvider.notifier).clearCart();
+      ref.read(globalDiscountProvider.notifier).updateDiscount(0);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('عُلّقت سلة «$name» ✓'),
+          backgroundColor: Colors.blue,
+        ));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خطأ: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
+  }
+
+  /// عرض السلال المعلّقة واستعادة إحداها.
+  Future<void> _showHeldCarts() async {
+    await showDialog(
+      context: context,
+      builder: (ctx) => Consumer(
+        builder: (ctx, ref2, _) {
+          final carts = ref2.watch(heldCartsProvider).value ?? const <HeldCart>[];
+          return AlertDialog(
+            title: Row(
+              children: [
+                const Icon(Icons.pause_circle_outline, color: Colors.blue),
+                const SizedBox(width: 8),
+                Text('سلال معلّقة (${carts.length})'),
+              ],
+            ),
+            content: SizedBox(
+              width: 420,
+              child: carts.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 30),
+                      child: Text('لا توجد سلال معلّقة',
+                          style: TextStyle(color: Colors.grey),
+                          textAlign: TextAlign.center),
+                    )
+                  : ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 380),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: carts.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (context, i) {
+                          final held = carts[i];
+                          return ListTile(
+                            leading: CircleAvatar(
+                              backgroundColor: Colors.blue.withOpacity(0.12),
+                              child: const Icon(Icons.person, color: Colors.blue, size: 18),
+                            ),
+                            title: Text(held.customerName,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 14)),
+                            subtitle: Text(
+                              '${held.itemCount} قطعة • ${held.total.toStringAsFixed(2)} د.ج'
+                              '${held.note.isNotEmpty ? ' • ${held.note}' : ''}',
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  icon: const Icon(Icons.restore, color: Colors.green),
+                                  tooltip: 'استعادة إلى السلة',
+                                  onPressed: () async {
+                                    Navigator.pop(ctx);
+                                    await _restoreHeld(held);
+                                  },
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                  tooltip: 'حذف',
+                                  onPressed: () => ref2
+                                      .read(heldCartRepositoryProvider)
+                                      .remove(held.id),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق')),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _restoreHeld(HeldCart held) async {
+    final current = ref.read(cartProvider);
+    if (current.isNotEmpty) {
+      final replace = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('السلة الحالية غير فارغة'),
+          content: const Text('هل تستبدلها بالسلة المعلّقة؟'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true), child: const Text('استبدال')),
+          ],
+        ),
+      );
+      if (replace != true) return;
+    }
+
+    ref.read(cartProvider.notifier).replaceAll(held.items);
+    ref.read(globalDiscountProvider.notifier).updateDiscount(held.discount);
+    await ref.read(heldCartRepositoryProvider).remove(held.id);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('استُعيدت سلة «${held.customerName}» ✓'),
+        backgroundColor: Colors.green,
+      ));
     }
   }
 
@@ -177,7 +386,12 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     List<MapEntry<String, String>> extraTotals = const [],
   }) async {
     try {
-      await ReceiptService.printReceipt(sale, title: title, extraTotals: extraTotals);
+      await ReceiptService.printReceipt(
+        sale,
+        settings: ref.read(printSettingsProvider),
+        title: title,
+        extraTotals: extraTotals,
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -375,6 +589,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Text('السلة', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+              const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
@@ -385,7 +600,11 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
               ),
             ],
           ),
-          const Divider(height: 24),
+          const SizedBox(height: 10),
+          // أنواع البيع الأخرى + الانتظار — خارج زر التأكيد ليصل إليها
+          // البائع بضغطة واحدة.
+          _buildCartActions(cart),
+          const Divider(height: 20),
           // في الهاتف: ارتفاع محدود بحدّ أقصى مع تمرير داخلي، حتى يبقى
           // المجموع وزر الدفع ظاهرين تحت القائمة مهما كثرت المنتجات.
           _cartItemsContainer(
@@ -520,6 +739,110 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// أزرار أعلى السلة: كريدي · فارسمون · انتظار.
+  Widget _buildCartActions(List cart) {
+    final hasItems = cart.isNotEmpty;
+    final heldCount = ref.watch(heldCartsCountProvider);
+
+    return Row(
+      children: [
+        Expanded(
+          child: _cartActionButton(
+            label: 'كريدي',
+            icon: Icons.handshake,
+            color: Colors.orange,
+            enabled: hasItems && !_isProcessing,
+            onTap: () => _startSale('كريدي'),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: _cartActionButton(
+            label: 'فارسمون',
+            icon: Icons.bookmark,
+            color: Colors.purple,
+            enabled: hasItems && !_isProcessing,
+            onTap: () => _startSale('فارسمون'),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: _cartActionButton(
+            label: 'انتظار',
+            icon: Icons.pause_circle_outline,
+            color: Colors.blue,
+            // يبقى مفعّلاً بلا سلة لعرض السلال المعلّقة السابقة.
+            enabled: !_isProcessing,
+            badge: heldCount,
+            onTap: hasItems ? _holdCart : _showHeldCarts,
+            onLongPress: _showHeldCarts,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _cartActionButton({
+    required String label,
+    required IconData icon,
+    required Color color,
+    required bool enabled,
+    required VoidCallback onTap,
+    VoidCallback? onLongPress,
+    int badge = 0,
+  }) {
+    return Opacity(
+      opacity: enabled ? 1 : 0.4,
+      child: Material(
+        color: color.withOpacity(0.10),
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: enabled ? onTap : null,
+          onLongPress: enabled ? onLongPress : null,
+          child: Container(
+            height: 52,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: color.withOpacity(0.35)),
+            ),
+            child: Stack(
+              children: [
+                Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(icon, color: color, size: 17),
+                      const SizedBox(height: 2),
+                      Text(label,
+                          style: TextStyle(
+                              color: color, fontSize: 11, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                ),
+                if (badge > 0)
+                  Positioned(
+                    top: 3,
+                    right: 3,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      decoration: BoxDecoration(
+                          color: color, borderRadius: BorderRadius.circular(8)),
+                      child: Text('$badge',
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -948,57 +1271,6 @@ class _QuickProductsGrid extends ConsumerWidget {
   }
 }
 
-class _PaymentDialog extends StatelessWidget {
-  final double total;
-
-  const _PaymentDialog({required this.total});
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      backgroundColor: Colors.white.withOpacity(0.9),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: Colors.white.withOpacity(0.8))),
-      title: const Text('طريقة الدفع', style: TextStyle(fontWeight: FontWeight.bold)),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('المبلغ المطلوب: ${total.toStringAsFixed(2)} د.ج', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFFA2829F))),
-          const SizedBox(height: 24),
-          _buildPayOption(context, 'نقدًا', Icons.payments, 'نقدًا'),
-          const SizedBox(height: 8),
-          _buildPayOption(context, 'كريدي (آجل)', Icons.handshake, 'كريدي', color: Colors.orange),
-          const SizedBox(height: 8),
-          _buildPayOption(context, 'فارسمون (حجز)', Icons.bookmark, 'فارسمون', color: Colors.purple),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPayOption(BuildContext context, String title, IconData icon, String value, {Color color = const Color(0xFFA2829F)}) {
-    return InkWell(
-      onTap: () => Navigator.pop(context, value),
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          border: Border.all(color: Colors.grey.withOpacity(0.2)),
-          borderRadius: BorderRadius.circular(12),
-          color: Colors.white,
-        ),
-        child: Row(
-          children: [
-            Icon(icon, color: color),
-            const SizedBox(width: 12),
-            Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// بطاقة إدخال المبلغ المدفوع الآن في بيعة الكريدي.
-/// (اسم الزبون يُؤخذ من بطاقة الزبون التي تسبقها).
 class _CreditAmountDialog extends StatefulWidget {
   final double total;
   final String customerName;

@@ -25,6 +25,8 @@ import '../../features/customers/presentation/screens/customer_details_screen.da
 import '../../features/customers/domain/models/customer_model.dart';
 import '../../features/orders/presentation/screens/orders_screen.dart';
 import '../../features/orders/presentation/screens/order_details_screen.dart';
+import '../../features/settings/presentation/screens/settings_screen.dart';
+import '../../features/settings/presentation/widgets/pin_gate.dart';
 
 class RouterNotifier extends ChangeNotifier {
   final Ref _ref;
@@ -101,8 +103,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(
+        path: '/settings',
+        builder: (context, state) =>
+            const PinGate(sectionName: 'الإعدادات', child: SettingsScreen()),
+      ),
+      GoRoute(
         path: '/inventory',
-        builder: (context, state) => const InventoryScreen(),
+        builder: (context, state) =>
+            const PinGate(sectionName: 'المخزون', child: InventoryScreen()),
       ),
       GoRoute(
         path: '/inventory/add',
@@ -157,7 +165,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/reports',
-        builder: (context, state) => const ReportsScreen(),
+        builder: (context, state) =>
+            const PinGate(sectionName: 'التقارير', child: ReportsScreen()),
       ),
       GoRoute(
         path: '/ai',

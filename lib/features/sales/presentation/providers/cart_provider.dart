@@ -139,6 +139,12 @@ class CartNotifier extends Notifier<List<SaleItem>> {
     _syncToOtherDevices();
   }
 
+  /// يستبدل محتوى السلة بالكامل (استعادة سلة معلّقة).
+  void replaceAll(List<SaleItem> items) {
+    state = [...items];
+    _syncToOtherDevices();
+  }
+
   double get totalAmount {
     return state.fold(0.0, (sum, item) => sum + item.total);
   }

@@ -128,16 +128,7 @@ class AppNavigationDrawer extends ConsumerWidget {
                       context.go('/reservations');
                     },
                   ),
-                if (canSee('/cashbox'))
-                  _DrawerItem(
-                    icon: Icons.account_balance_wallet,
-                    title: 'لكاس',
-                    isSelected: location == '/cashbox',
-                    onTap: () {
-                      Navigator.pop(context);
-                      context.go('/cashbox');
-                    },
-                  ),
+                // «لكاس» أُدمج داخل التقارير — أزرار الإيداع والسحب هناك.
                 if (canSee('/reports'))
                   _DrawerItem(
                     icon: Icons.bar_chart,
@@ -171,7 +162,17 @@ class AppNavigationDrawer extends ConsumerWidget {
               ],
             ),
           ),
-          const Divider(),
+          const Divider(height: 1),
+          _DrawerItem(
+            icon: Icons.settings,
+            title: 'الإعدادات',
+            isSelected: location.startsWith('/settings'),
+            onTap: () {
+              Navigator.pop(context);
+              context.go('/settings');
+            },
+          ),
+          const Divider(height: 1),
           ListTile(
             leading: const Icon(Icons.logout, color: Colors.red),
             title: const Text('تسجيل الخروج', style: TextStyle(color: Colors.red)),

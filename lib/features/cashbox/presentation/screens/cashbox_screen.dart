@@ -334,6 +334,14 @@ class CashboxScreen extends ConsumerWidget {
   }
 }
 
+/// نافذة إيداع/سحب نقدي — تُستدعى أيضاً من شاشة التقارير بعد دمج «لكاس» فيها.
+Future<void> showCashTransactionDialog(BuildContext context, String type) {
+  return showDialog(
+    context: context,
+    builder: (_) => _AddTransactionDialog(type: type),
+  );
+}
+
 class _AddTransactionDialog extends ConsumerStatefulWidget {
   final String type;
   const _AddTransactionDialog({required this.type});

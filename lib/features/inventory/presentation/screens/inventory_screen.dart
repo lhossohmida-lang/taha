@@ -7,6 +7,8 @@ import '../../domain/models/product_model.dart';
 import '../../utils/product_images.dart';
 import '../../../../shared/widgets/app_navigation_drawer.dart';
 import '../../utils/print_helper.dart';
+import '../widgets/quantity_adjust_dialog.dart';
+import '../../../settings/data/settings_repository.dart';
 
 class InventoryScreen extends ConsumerStatefulWidget {
   const InventoryScreen({super.key});
@@ -253,10 +255,20 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                         children: [
                           if (product.quantity <= product.minQuantity)
                             const Icon(Icons.warning, color: Colors.orange),
+                          // تعديل الكمية بأزرار + و − دون فتح شاشة المنتج
+                          IconButton(
+                            icon: const Icon(Icons.exposure, color: Color(0xFFA2829F)),
+                            tooltip: 'تعديل الكمية (+/-)',
+                            onPressed: () =>
+                                showQuantityAdjustDialog(context, ref, product),
+                          ),
                           IconButton(
                             icon: const Icon(Icons.print, color: Colors.blue),
                             tooltip: 'طباعة التيكت',
-                            onPressed: () => PrintHelper.printBarcodeTicket(product),
+                            onPressed: () => PrintHelper.printBarcodeTicket(
+                              product,
+                              settings: ref.read(printSettingsProvider),
+                            ),
                           ),
                         ],
                       ),

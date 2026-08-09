@@ -1,6 +1,11 @@
 import 'dart:typed_data';
 
+import 'package:pdf/pdf.dart';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../features/settings/data/settings_repository.dart';
 
 import '../../features/sales/domain/models/sale_model.dart';
 import '../utils/print_service.dart';
@@ -14,17 +19,18 @@ Future<void> showInvoicePreview(BuildContext context, Sale sale) {
   );
 }
 
-class InvoicePreviewDialog extends StatefulWidget {
+class InvoicePreviewDialog extends ConsumerStatefulWidget {
   final Sale sale;
 
   const InvoicePreviewDialog({super.key, required this.sale});
 
   @override
-  State<InvoicePreviewDialog> createState() => _InvoicePreviewDialogState();
+  ConsumerState<InvoicePreviewDialog> createState() => _InvoicePreviewDialogState();
 }
 
-class _InvoicePreviewDialogState extends State<InvoicePreviewDialog> {
+class _InvoicePreviewDialogState extends ConsumerState<InvoicePreviewDialog> {
   Uint8List? _pdfBytes;
+  PdfPageFormat? _pdfFormat;
   Uint8List? _imageBytes;
   String? _error;
   bool _loading = true;
@@ -38,11 +44,13 @@ class _InvoicePreviewDialogState extends State<InvoicePreviewDialog> {
 
   Future<void> _load() async {
     try {
-      final pdf = await ReceiptService.buildReceipt(widget.sale);
-      final png = await PrintService.rasterizeFirstPage(pdf);
+      final settings = ref.read(printSettingsProvider);
+      final pdf = await ReceiptService.buildReceipt(widget.sale, settings: settings);
+      final png = await PrintService.rasterizeFirstPage(pdf.bytes);
       if (!mounted) return;
       setState(() {
-        _pdfBytes = pdf;
+        _pdfBytes = pdf.bytes;
+        _pdfFormat = pdf.format;
         _imageBytes = png;
         _loading = false;
       });
@@ -62,7 +70,8 @@ class _InvoicePreviewDialogState extends State<InvoicePreviewDialog> {
       final silent = await PrintService.printPdf(
         bytes: _pdfBytes!,
         name: 'Facture_${ReceiptService.invoiceNumber(widget.sale)}',
-        format: ReceiptService.receiptFormat,
+        format: _pdfFormat!,
+        printerName: ref.read(printSettingsProvider).receiptPrinter,
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

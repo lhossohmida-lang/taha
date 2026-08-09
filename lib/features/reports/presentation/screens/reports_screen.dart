@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../providers/reports_provider.dart';
 import '../../../cashbox/presentation/providers/cashbox_provider.dart';
+import '../../../cashbox/presentation/screens/cashbox_screen.dart';
 import '../../../../shared/widgets/app_navigation_drawer.dart';
 import '../../../sales/data/sales_repository.dart';
 import '../../../sales/domain/models/sale_model.dart';
@@ -10,6 +11,7 @@ import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../inventory/presentation/providers/inventory_provider.dart';
 import '../../../../shared/utils/receipt_service.dart';
 import '../../../../shared/widgets/invoice_preview_dialog.dart';
+import '../../../settings/data/settings_repository.dart';
 import 'product_history_screen.dart';
 
 class ReportsScreen extends ConsumerStatefulWidget {
@@ -325,6 +327,55 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               ),
             ),
 
+            // أزرار صندوق النقود — أُدمجت هنا بدل خانة «لكاس» المستقلّة
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.green,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                        onPressed: () => showCashTransactionDialog(context, 'Income'),
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('إيداع نقود'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.red,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                        onPressed: () => showCashTransactionDialog(context, 'Expense'),
+                        icon: const Icon(Icons.remove, size: 18),
+                        label: const Text('سحب نقود'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => const CashboxScreen()),
+                        ),
+                        icon: const Icon(Icons.history, size: 18),
+                        label: const Text('سجل الصندوق'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
             // Section title
             SliverToBoxAdapter(
               child: Padding(
@@ -545,7 +596,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   /// إعادة طباعة الفاتورة مباشرة على الطابعة الافتراضية.
   Future<void> _reprintInvoice(Sale sale) async {
     try {
-      final silent = await ReceiptService.printReceipt(sale);
+      final silent = await ReceiptService.printReceipt(
+        sale,
+        settings: ref.read(printSettingsProvider),
+      );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(silent

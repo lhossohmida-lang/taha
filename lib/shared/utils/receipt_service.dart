@@ -1,25 +1,27 @@
-import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../../core/constants/app_constants.dart';
 import '../../features/sales/domain/models/sale_model.dart';
+import '../../features/settings/domain/models/print_settings.dart';
 import 'pdf_fonts.dart';
 import 'print_service.dart';
 
-/// بناء وطباعة وصل البيع (تيكت حراري 80 مم).
-class ReceiptService {
-  static const PdfPageFormat receiptFormat = PdfPageFormat(
-    80 * PdfPageFormat.mm,
-    double.infinity,
-    marginLeft: 4 * PdfPageFormat.mm,
-    marginRight: 4 * PdfPageFormat.mm,
-    marginTop: 5 * PdfPageFormat.mm,
-    marginBottom: 8 * PdfPageFormat.mm,
-  );
+/// مستند جاهز للطباعة: البايتات + المقاس النهائي الفعلي للورقة.
+class PreparedDocument {
+  final Uint8List bytes;
+  final PdfPageFormat format;
 
+  const PreparedDocument(this.bytes, this.format);
+
+  double get widthMm => ptToMm(format.width);
+  double get heightMm => ptToMm(format.height);
+}
+
+/// بناء وطباعة وصل البيع على ورق لفّة.
+class ReceiptService {
   static final _dateFormat = DateFormat('yyyy-MM-dd  HH:mm');
 
   static String _money(double value) => value.toStringAsFixed(2);
@@ -29,193 +31,183 @@ class ReceiptService {
     return (id.length >= 8 ? id.substring(0, 8) : id).toUpperCase();
   }
 
-  /// ينشئ ملف PDF للوصل.
+  /// يبني الوصل ويرجع طول الورقة الحقيقي.
   ///
-  /// [title] عنوان الوصل (وصل بيع / وصل حجز ...).
-  /// [extraTotals] أسطر إضافية تُعرض تحت الإجمالي (العربون، الباقي...).
-  static Future<Uint8List> buildReceipt(
+  /// نمرّر ارتفاعاً لا نهائياً فتحسبه حزمة pdf من المحتوى، ثم نقرأ القيمة
+  /// المحسوبة من `page.pageFormat` بعد الحفظ. هكذا يخرج الورق بطول الوصل
+  /// تماماً بلا أي زيادة.
+  static Future<PreparedDocument> buildReceipt(
     Sale sale, {
+    required PrintSettings settings,
     String title = 'وصل بيع',
     List<MapEntry<String, String>> extraTotals = const [],
   }) async {
     final theme = await PdfFonts.theme();
     final doc = pw.Document();
 
+    final scale = settings.receiptFontScale;
+    double fs(double base) => base * scale;
+
     final customerName = sale.customerName?.trim() ?? '';
     final hasCustomer = customerName.isNotEmpty;
     final subtotal = sale.subtotal;
 
-    doc.addPage(
-      pw.Page(
-        pageFormat: receiptFormat,
-        theme: theme,
-        textDirection: pw.TextDirection.rtl,
-        build: (context) {
-          return pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-            mainAxisSize: pw.MainAxisSize.min,
-            children: [
-              // ترويسة: اسم المحل
-              pw.Center(
-                child: pw.Text(
-                  AppConstants.storeDisplayName,
-                  style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
-                  textAlign: pw.TextAlign.center,
-                ),
+    final page = pw.Page(
+      pageFormat: PdfPageFormat(
+        mmToPt(settings.receiptWidthMm),
+        double.infinity,
+        marginLeft: mmToPt(settings.receiptMarginLeftMm),
+        marginRight: mmToPt(settings.receiptMarginRightMm),
+        marginTop: mmToPt(settings.receiptMarginTopMm),
+        // الهامش السفلي = مسافة التغذية بعد آخر سطر قبل القطع.
+        marginBottom: mmToPt(settings.receiptFeedMm),
+      ),
+      theme: theme,
+      textDirection: pw.TextDirection.rtl,
+      build: (context) {
+        return pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          mainAxisSize: pw.MainAxisSize.min,
+          children: [
+            pw.Center(
+              child: pw.Text(
+                AppConstants.storeDisplayName,
+                style: pw.TextStyle(fontSize: fs(13), fontWeight: pw.FontWeight.bold),
+                textAlign: pw.TextAlign.center,
               ),
-              pw.SizedBox(height: 2),
-              pw.Center(
-                child: pw.Text(title, style: const pw.TextStyle(fontSize: 10)),
-              ),
-              pw.SizedBox(height: 6),
-              _divider(),
-              pw.SizedBox(height: 4),
+            ),
+            pw.SizedBox(height: 2),
+            pw.Center(child: pw.Text(title, style: pw.TextStyle(fontSize: fs(9)))),
+            pw.SizedBox(height: 5),
+            _divider(),
+            pw.SizedBox(height: 3),
 
-              _infoLine('رقم الفاتورة', invoiceNumber(sale)),
-              _infoLine('التاريخ', _dateFormat.format(sale.timestamp)),
-              if (hasCustomer) _infoLine('الزبون', customerName),
-              if (hasCustomer && sale.customerIsVip)
-                pw.Center(
-                  child: pw.Container(
-                    margin: const pw.EdgeInsets.only(top: 2, bottom: 2),
-                    padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: pw.BoxDecoration(
-                      border: pw.Border.all(width: 0.8),
-                      borderRadius: pw.BorderRadius.circular(4),
-                    ),
-                    child: pw.Text(
-                      'زبون VIP',
-                      style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
-                    ),
+            _infoLine('رقم الفاتورة', invoiceNumber(sale), fs),
+            _infoLine('التاريخ', _dateFormat.format(sale.timestamp), fs),
+            if (hasCustomer) _infoLine('الزبون', customerName, fs),
+            if (hasCustomer && sale.customerIsVip)
+              pw.Center(
+                child: pw.Container(
+                  margin: const pw.EdgeInsets.symmetric(vertical: 2),
+                  padding: const pw.EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+                  decoration: pw.BoxDecoration(
+                    border: pw.Border.all(width: 0.8),
+                    borderRadius: pw.BorderRadius.circular(3),
                   ),
+                  child: pw.Text('زبون VIP',
+                      style: pw.TextStyle(fontSize: fs(8), fontWeight: pw.FontWeight.bold)),
                 ),
-              _infoLine('طريقة الدفع', sale.paymentMethod),
-
-              pw.SizedBox(height: 4),
-              _divider(),
-              pw.SizedBox(height: 3),
-
-              // رؤوس الأعمدة
-              _itemRow(
-                name: 'المنتج',
-                qty: 'الكمية',
-                price: 'السعر',
-                total: 'المجموع',
-                bold: true,
               ),
+            _infoLine('طريقة الدفع', sale.paymentMethod, fs),
+
+            pw.SizedBox(height: 3),
+            _divider(),
+            pw.SizedBox(height: 2),
+
+            _itemRow('المنتج', 'الكمية', 'السعر', 'المجموع', fs, bold: true),
+            pw.SizedBox(height: 1.5),
+            _divider(dashed: true),
+            pw.SizedBox(height: 1.5),
+
+            ...sale.items.map(
+              (item) => pw.Padding(
+                padding: const pw.EdgeInsets.only(bottom: 2.5),
+                child: _itemRow(
+                  item.product.name,
+                  '${item.quantity}',
+                  _money(item.unitPrice),
+                  _money(item.total),
+                  fs,
+                ),
+              ),
+            ),
+
+            pw.SizedBox(height: 2),
+            _divider(),
+            pw.SizedBox(height: 3),
+
+            _totalLine('المجموع الفرعي (د.ج)', _money(subtotal), fs),
+            if (sale.discount > 0)
+              _totalLine('التخفيض (د.ج)', '- ${_money(sale.discount)}', fs),
+            pw.SizedBox(height: 2),
+            _divider(),
+            pw.SizedBox(height: 2),
+            _totalLine('الإجمالي (د.ج)', _money(sale.totalAmount), fs,
+                fontSize: 12, bold: true),
+
+            if (extraTotals.isNotEmpty) ...[
               pw.SizedBox(height: 2),
               _divider(dashed: true),
               pw.SizedBox(height: 2),
-
-              ...sale.items.map(
-                (item) => pw.Padding(
-                  padding: const pw.EdgeInsets.only(bottom: 3),
-                  child: _itemRow(
-                    name: item.product.name,
-                    qty: '${item.quantity}',
-                    price: _money(item.unitPrice),
-                    total: _money(item.total),
-                  ),
-                ),
-              ),
-
-              pw.SizedBox(height: 2),
-              _divider(),
-              pw.SizedBox(height: 4),
-
-              // الوحدة تُكتب في العنوان حتى تبقى القيمة أرقاماً فقط ولا ينكسر
-              // السطر بسبب اختلاط الاتجاهين (عربي + أرقام).
-              _totalLine('المجموع الفرعي (د.ج)', _money(subtotal)),
-              if (sale.discount > 0)
-                _totalLine('التخفيض (د.ج)', '- ${_money(sale.discount)}'),
-              pw.SizedBox(height: 3),
-              _divider(),
-              pw.SizedBox(height: 3),
-              _totalLine(
-                'الإجمالي (د.ج)',
-                _money(sale.totalAmount),
-                fontSize: 13,
-                bold: true,
-              ),
-
-              if (extraTotals.isNotEmpty) ...[
-                pw.SizedBox(height: 3),
-                _divider(dashed: true),
-                pw.SizedBox(height: 3),
-                ...extraTotals.map((e) => _totalLine(e.key, e.value)),
-              ],
-
-              pw.SizedBox(height: 10),
-              pw.Center(
-                child: pw.Text(
-                  'شكرًا لتسوقكم معنا',
-                  style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
-                ),
-              ),
-              pw.SizedBox(height: 2),
-              pw.Center(
-                child: pw.Text(
-                  AppConstants.storeDisplayName,
-                  style: const pw.TextStyle(fontSize: 8),
-                ),
-              ),
+              ...extraTotals.map((e) => _totalLine(e.key, e.value, fs)),
             ],
-          );
-        },
-      ),
+
+            pw.SizedBox(height: 7),
+            pw.Center(
+              child: pw.Text('شكرًا لتسوقكم معنا',
+                  style: pw.TextStyle(fontSize: fs(9), fontWeight: pw.FontWeight.bold)),
+            ),
+          ],
+        );
+      },
     );
 
-    return doc.save();
+    doc.addPage(page);
+    final bytes = await doc.save();
+
+    // بعد الحفظ صار الارتفاع محسوباً فعلياً بدل اللانهاية.
+    final actual = page.pageFormat;
+    return PreparedDocument(bytes, actual);
   }
 
-  /// يبني الوصل ويطبعه مباشرة دون أي نافذة تأكيد (عند دعم المنصّة لذلك).
+  /// يبني الوصل ويطبعه على المقاس المحسوب بالضبط.
   static Future<bool> printReceipt(
     Sale sale, {
+    required PrintSettings settings,
     String title = 'وصل بيع',
     List<MapEntry<String, String>> extraTotals = const [],
   }) async {
-    final bytes = await buildReceipt(sale, title: title, extraTotals: extraTotals);
+    final doc = await buildReceipt(sale,
+        settings: settings, title: title, extraTotals: extraTotals);
     return PrintService.printPdf(
-      bytes: bytes,
+      bytes: doc.bytes,
       name: 'Facture_${invoiceNumber(sale)}',
-      format: receiptFormat,
+      format: doc.format,
+      printerName: settings.receiptPrinter,
     );
   }
 
-  static pw.Widget _divider({bool dashed = false}) {
-    return pw.Container(
-      height: dashed ? 0.5 : 0.8,
-      color: dashed ? PdfColors.grey500 : PdfColors.black,
-    );
-  }
+  static pw.Widget _divider({bool dashed = false}) => pw.Container(
+        height: dashed ? 0.4 : 0.7,
+        color: dashed ? PdfColors.grey600 : PdfColors.black,
+      );
 
-  static pw.Widget _infoLine(String label, String value) {
+  static pw.Widget _infoLine(String label, String value, double Function(double) fs) {
     return pw.Padding(
-      padding: const pw.EdgeInsets.only(bottom: 1.5),
+      padding: const pw.EdgeInsets.only(bottom: 1.2),
       child: pw.Row(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
-          pw.Text('$label: ', style: const pw.TextStyle(fontSize: 9)),
+          pw.Text('$label: ', style: pw.TextStyle(fontSize: fs(8.5))),
           pw.Expanded(
-            child: pw.Text(
-              value,
-              style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
-            ),
+            child: pw.Text(value,
+                style: pw.TextStyle(fontSize: fs(8.5), fontWeight: pw.FontWeight.bold)),
           ),
         ],
       ),
     );
   }
 
-  static pw.Widget _itemRow({
-    required String name,
-    required String qty,
-    required String price,
-    required String total,
+  static pw.Widget _itemRow(
+    String name,
+    String qty,
+    String price,
+    String total,
+    double Function(double) fs, {
     bool bold = false,
   }) {
     final style = pw.TextStyle(
-      fontSize: 9,
+      fontSize: fs(8.5),
       fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
     );
     return pw.Row(
@@ -224,45 +216,37 @@ class ReceiptService {
         pw.Expanded(child: pw.Text(name, style: style, maxLines: 2)),
         pw.SizedBox(width: 3),
         pw.SizedBox(
-          width: 22,
-          child: pw.Text(qty, style: style, textAlign: pw.TextAlign.center),
-        ),
+            width: fs(20),
+            child: pw.Text(qty, style: style, textAlign: pw.TextAlign.center)),
         pw.SizedBox(
-          width: 42,
-          child: pw.Text(price, style: style, textAlign: pw.TextAlign.center),
-        ),
+            width: fs(38),
+            child: pw.Text(price, style: style, textAlign: pw.TextAlign.center)),
         pw.SizedBox(
-          width: 46,
-          child: pw.Text(total, style: style, textAlign: pw.TextAlign.left),
-        ),
+            width: fs(42),
+            child: pw.Text(total, style: style, textAlign: pw.TextAlign.left)),
       ],
     );
   }
 
   static pw.Widget _totalLine(
     String label,
-    String value, {
-    double fontSize = 10,
+    String value,
+    double Function(double) fs, {
+    double fontSize = 9.5,
     bool bold = false,
   }) {
     final style = pw.TextStyle(
-      fontSize: fontSize,
+      fontSize: fs(fontSize),
       fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
     );
     return pw.Padding(
-      padding: const pw.EdgeInsets.only(bottom: 2),
+      padding: const pw.EdgeInsets.only(bottom: 1.5),
       child: pw.Row(
         children: [
           pw.Text(label, style: style, maxLines: 1),
-          pw.SizedBox(width: 6),
-          // المساحة المتبقّية كلها للقيمة حتى لا تنكسر على سطرين.
+          pw.SizedBox(width: 5),
           pw.Expanded(
-            child: pw.Text(
-              value,
-              style: style,
-              textAlign: pw.TextAlign.left,
-              maxLines: 1,
-            ),
+            child: pw.Text(value, style: style, textAlign: pw.TextAlign.left, maxLines: 1),
           ),
         ],
       ),
