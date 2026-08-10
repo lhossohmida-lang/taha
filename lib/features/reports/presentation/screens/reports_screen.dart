@@ -178,6 +178,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     final periodExpenses = ref.watch(filteredExpensesProvider).value ?? 0.0;
     final netProfit = ref.watch(netProfitProvider);
     final soldCapital = ref.watch(filteredSoldCapitalProvider);
+    final withdrawals = ref.watch(filteredWithdrawalsProvider).value ?? const [];
+    final ledger = ref.watch(ledgerProvider);
 
     // Calculate total profit
     final totalProfit = sales.fold<double>(0.0, (sum, sale) {
@@ -407,7 +409,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: Row(
                   children: [
-                    const Text('سجل الفواتير', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                    const Text('السجل', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                     const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -415,8 +417,21 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                         color: Colors.blue.withOpacity(0.1),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Text('${sales.length} فاتورة', style: const TextStyle(color: Colors.blue)),
+                      child: Text('${sales.length} فاتورة',
+                          style: const TextStyle(color: Colors.blue)),
                     ),
+                    if (withdrawals.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.red.withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text('${withdrawals.length} سحب',
+                            style: const TextStyle(color: Colors.red)),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -425,7 +440,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             // Sales list
             salesAsync.when(
               data: (_) {
-                if (sales.isEmpty) {
+                if (ledger.isEmpty) {
                   return const SliverToBoxAdapter(
                     child: Center(
                       child: Padding(
@@ -434,7 +449,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                           children: [
                             Icon(Icons.receipt_long, size: 64, color: Colors.grey),
                             SizedBox(height: 16),
-                            Text('لا توجد مبيعات في هذه الفترة', style: TextStyle(color: Colors.grey)),
+                            Text('لا توجد حركات في هذه الفترة',
+                                style: TextStyle(color: Colors.grey)),
                           ],
                         ),
                       ),
@@ -444,7 +460,12 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 return SliverList(
                   delegate: SliverChildBuilderDelegate(
                     (context, index) {
-                      final sale = sales[index];
+                      final entry = ledger[index];
+                      // السحوبات تُعرض كبطاقات حمراء باسم الحساب المستفيد.
+                      if (!entry.isSale) {
+                        return _WithdrawalCard(tx: entry.withdrawal!);
+                      }
+                      final sale = entry.sale!;
                       return Card(
                         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                         child: ExpansionTile(
@@ -534,7 +555,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                         ),
                       );
                     },
-                    childCount: sales.length,
+                    childCount: ledger.length,
                   ),
                 );
               },
@@ -904,4 +925,102 @@ class _QuickChip extends StatelessWidget {
       side: BorderSide(color: Colors.blue.withOpacity(0.3)),
     );
   }
+}
+
+
+/// سحب من الصندوق معروضاً كفاتورة داخل سجل التقارير.
+class _WithdrawalCard extends StatelessWidget {
+  final CashTransaction tx;
+
+  const _WithdrawalCard({required this.tx});
+
+  static final _dateFormat = DateFormat('yyyy-MM-dd HH:mm');
+
+  String get _accountLabel {
+    final name = (tx.recipientName ?? '').trim();
+    if (name.isNotEmpty) {
+      return tx.recipientType == 'employee' ? 'العامل: $name' : 'حساب: $name';
+    }
+    return tx.note.trim().isNotEmpty ? tx.note.trim() : 'سحب من الصندوق';
+  }
+
+  String get _typeLabel {
+    switch (tx.type) {
+      case 'Withdrawal':
+        return 'سحب';
+      case 'Expense':
+        return 'مصروف';
+      default:
+        return tx.type;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasAccount = (tx.recipientName ?? '').trim().isNotEmpty;
+
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: ExpansionTile(
+        leading: CircleAvatar(
+          backgroundColor: Colors.red.withOpacity(0.10),
+          child: const Icon(Icons.arrow_upward, color: Colors.red, size: 20),
+        ),
+        title: Text(
+          _accountLabel,
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Text(
+          '${_dateFormat.format(tx.timestamp)} • $_typeLabel',
+          style: const TextStyle(fontSize: 12),
+        ),
+        trailing: Text(
+          '- ${tx.amount.toStringAsFixed(2)} د.ج',
+          style: const TextStyle(
+              fontWeight: FontWeight.bold, fontSize: 15, color: Colors.red),
+        ),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Divider(height: 1),
+          const SizedBox(height: 8),
+          _row('النوع', _typeLabel),
+          _row('المبلغ', '${tx.amount.toStringAsFixed(2)} د.ج'),
+          _row('التاريخ', _dateFormat.format(tx.timestamp)),
+          if (hasAccount)
+            _row(tx.recipientType == 'employee' ? 'العامل' : 'حساب المصروف',
+                tx.recipientName!)
+          else
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 4),
+              child: Text(
+                'هذا السحب غير مرتبط بأي حساب — اربطه عند التسجيل ليظهر باسمه.',
+                style: TextStyle(fontSize: 11, color: Colors.orange),
+              ),
+            ),
+          if (tx.note.trim().isNotEmpty) _row('ملاحظة', tx.note.trim()),
+        ],
+      ),
+    );
+  }
+
+  Widget _row(String label, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 1.5),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 100,
+              child: Text('$label:',
+                  style: const TextStyle(fontSize: 11, color: Colors.grey)),
+            ),
+            Expanded(
+              child: Text(value,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+            ),
+          ],
+        ),
+      );
 }

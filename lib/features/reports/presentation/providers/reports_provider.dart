@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../cashbox/domain/models/cash_transaction_model.dart';
 import '../../../sales/domain/models/sale_model.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 
@@ -135,4 +136,63 @@ final netRevenueProvider = Provider<double>((ref) {
   final revenue = ref.watch(filteredSalesTotalProvider);
   final expenses = ref.watch(filteredExpensesProvider).value ?? 0.0;
   return revenue - expenses;
+});
+
+
+/// السحوبات والمصاريف داخل الفترة، كسجلّات كاملة لا كمجموع.
+///
+/// تُعرض في سجل التقارير جنباً إلى جنب مع الفواتير، لأن صاحب المحل يريد
+/// رؤية أين ذهب المال لا الرقم الإجمالي فقط.
+final filteredWithdrawalsProvider = StreamProvider<List<CashTransaction>>((ref) {
+  final storeId = ref.watch(storeIdProvider);
+  if (storeId == null || storeId.isEmpty) {
+    return Stream.value(const <CashTransaction>[]);
+  }
+
+  final start = ref.watch(reportStartDateProvider);
+  final end = ref.watch(reportEndDateProvider);
+
+  return FirebaseFirestore.instance
+      .collection('stores')
+      .doc(storeId)
+      .collection('cashbox_transactions')
+      .snapshots()
+      .map((snapshot) {
+    final list = <CashTransaction>[];
+    for (final doc in snapshot.docs) {
+      final tx = CashTransaction.fromFirestore(doc);
+      // الدخل ليس سحباً، وحركات البيع لها فواتيرها الخاصة في السجل.
+      if (tx.type == 'Income' || tx.type == 'Initial') continue;
+      if (tx.timestamp.isBefore(start) || tx.timestamp.isAfter(end)) continue;
+      list.add(tx);
+    }
+    list.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    return list;
+  });
+});
+
+/// عنصر واحد في سجل التقارير: إمّا فاتورة بيع أو سحب من الصندوق.
+class LedgerEntry {
+  final Sale? sale;
+  final CashTransaction? withdrawal;
+
+  const LedgerEntry.forSale(this.sale) : withdrawal = null;
+  const LedgerEntry.forWithdrawal(this.withdrawal) : sale = null;
+
+  bool get isSale => sale != null;
+
+  DateTime get at => sale?.timestamp ?? withdrawal!.timestamp;
+}
+
+/// السجل الموحّد: الفواتير والسحوبات معاً مرتّبة من الأحدث إلى الأقدم.
+final ledgerProvider = Provider<List<LedgerEntry>>((ref) {
+  final sales = ref.watch(filteredSalesProvider);
+  final withdrawals = ref.watch(filteredWithdrawalsProvider).value ?? const [];
+
+  final entries = <LedgerEntry>[
+    ...sales.map(LedgerEntry.forSale),
+    ...withdrawals.map(LedgerEntry.forWithdrawal),
+  ]..sort((a, b) => b.at.compareTo(a.at));
+
+  return entries;
 });
