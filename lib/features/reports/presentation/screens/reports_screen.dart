@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:uuid/uuid.dart';
 import '../providers/reports_provider.dart';
+import '../../../cashbox/data/cashbox_repository.dart';
+import '../../../cashbox/domain/models/cash_transaction_model.dart';
 import '../../../cashbox/presentation/providers/cashbox_provider.dart';
 import '../../../cashbox/presentation/screens/cashbox_screen.dart';
 import '../../../../shared/widgets/app_navigation_drawer.dart';
@@ -360,15 +363,15 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.orange,
+                          foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(vertical: 12),
                         ),
-                        onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute(builder: (_) => const CashboxScreen()),
-                        ),
-                        icon: const Icon(Icons.history, size: 18),
-                        label: const Text('سجل الصندوق'),
+                        onPressed: _closeDay,
+                        icon: const Icon(Icons.lock_clock, size: 18),
+                        label: const Text('إغلاق الصندوق'),
                       ),
                     ),
                   ],
@@ -530,6 +533,106 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       ),
       ),
     );
+  }
+
+  /// إغلاق الصندوق: يبدأ يوماً محاسبياً جديداً فوراً.
+  ///
+  /// نسجّل لحظة الإغلاق، فتصير كل الأرقام في التقارير محسوبة من تلك اللحظة
+  /// لا من منتصف الليل — أي أن كل شيء يعود إلى الصفر مباشرة.
+  Future<void> _closeDay() async {
+    final balance = ref.read(cashboxBalanceProvider);
+
+    final keepController = TextEditingController(text: '0');
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.lock_clock, color: Colors.orange),
+            SizedBox(width: 8),
+            Expanded(child: Text('إغلاق الصندوق')),
+          ],
+        ),
+        content: SizedBox(
+          width: 400,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('الرصيد الحالي: ${balance.toStringAsFixed(2)} د.ج',
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 12),
+              TextField(
+                controller: keepController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'المبلغ الذي تتركه في الصندوق للغد (د.ج)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'سيُسجَّل سحب بالباقي، وتبدأ التقارير يوماً جديداً من هذه اللحظة '
+                'فوراً — كل الأرقام تعود إلى الصفر دون انتظار منتصف الليل.\n'
+                'الفواتير القديمة تبقى محفوظة ويمكن رؤيتها بتغيير الفترة.',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.orange, foregroundColor: Colors.white),
+            icon: const Icon(Icons.lock_clock),
+            label: const Text('إغلاق وبدء يوم جديد'),
+            onPressed: () => Navigator.pop(ctx, true),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    final keep = double.tryParse(keepController.text) ?? 0;
+    final withdraw = balance - keep;
+    final now = DateTime.now();
+
+    try {
+      if (withdraw > 0) {
+        await ref.read(cashboxRepositoryProvider).addTransaction(CashTransaction(
+              id: const Uuid().v4(),
+              type: 'Withdrawal',
+              amount: withdraw,
+              note: 'إغلاق الصندوق — سحب الأرباح',
+              timestamp: now,
+              userId: ref.read(currentUserProvider).value?.uid ?? 'unknown',
+            ));
+      }
+
+      await ref.read(settingsRepositoryProvider).closeDay(now);
+
+      // التقارير تبدأ من لحظة الإغلاق.
+      ref.read(reportStartDateProvider.notifier).setDate(now);
+      ref.read(reportEndDateProvider.notifier)
+          .setDate(DateTime(now.year, now.month, now.day, 23, 59, 59));
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(withdraw > 0
+              ? 'أُغلق الصندوق وسُحب ${withdraw.toStringAsFixed(2)} د.ج — بدأ يوم جديد ✓'
+              : 'أُغلق الصندوق — بدأ يوم جديد ✓'),
+          backgroundColor: Colors.green,
+        ));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خطأ: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
   }
 
   /// حذف الفاتورة نهائياً: ترجع منتجاتها إلى المخزون وتُحذف حركتها من

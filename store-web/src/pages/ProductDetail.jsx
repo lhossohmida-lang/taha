@@ -27,9 +27,9 @@ export default function ProductDetail() {
   }, [id]);
 
   useEffect(() => {
-    if (product) document.title = `${product.name} | محل طه للألبسة النسائية`;
+    if (product) document.title = `${product.name} | محل طه — حجاب وروب حجاب`;
     return () => {
-      document.title = 'محل طه للألبسة النسائية';
+      document.title = 'محل طه — حجاب وروب حجاب';
     };
   }, [product]);
 

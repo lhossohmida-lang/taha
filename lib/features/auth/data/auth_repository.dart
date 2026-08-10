@@ -120,11 +120,21 @@ class AuthRepository {
         storeId: adminStoreId, // الموظف ينتمي لمتجر الأدمن
       );
       
-      // حفظ الموظف تحت مجموعة المتجر
+      // ترتيب الكتابتين مقصود، وكلٌّ بجلسة مختلفة، لأن قواعد Firestore
+      // تسمح لكلٍّ منهما بجهة واحدة فقط:
+      //
+      // 1) stores/{storeId}/users/{uid} — يكتبها الأدمن (belongsToStore).
+      //    العامل لا يستطيع لأن مستنده لم يُنشأ بعد.
       await _storeUsers(adminStoreId).doc(employeeUid).set(employee.toMap());
 
-      // حفظ خريطة uid → storeId للموظف حتى نعرف أين نبحث عند تسجيل دخوله
-      await _firestore.collection('user_store_map').doc(employeeUid).set({
+      // 2) user_store_map/{uid} — يكتبها العامل نفسه فقط
+      //    (allow write: request.auth.uid == uid).
+      //    جلسة secondaryAuth مسجّلة الآن باسم العامل بعد إنشائه، فنستعمل
+      //    نسخة Firestore المرتبطة بها.
+      await FirebaseFirestore.instanceFor(app: secondaryApp)
+          .collection('user_store_map')
+          .doc(employeeUid)
+          .set({
         'storeId': adminStoreId,
         'role': 'employee',
       });

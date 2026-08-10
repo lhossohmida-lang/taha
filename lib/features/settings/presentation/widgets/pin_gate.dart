@@ -16,7 +16,7 @@ class PinGate extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settingsAsync = ref.watch(storeSettingsProvider);
-    final unlocked = ref.watch(isUnlockedProvider);
+    final unlocked = ref.watch(sectionUnlockedProvider(sectionName));
 
     // ريثما تُقرأ الإعدادات لا نكشف المحتوى.
     if (settingsAsync.isLoading) {
@@ -64,7 +64,7 @@ class _PinPromptState extends ConsumerState<_PinPrompt> {
     if (entered.isEmpty) return;
 
     if (hashPin(entered) == widget.expectedHash) {
-      ref.read(isUnlockedProvider.notifier).unlock();
+      ref.read(unlockedSectionsProvider.notifier).unlock(widget.sectionName);
     } else {
       setState(() {
         _attempts++;

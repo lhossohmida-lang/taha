@@ -9,6 +9,8 @@ import '../../../../shared/utils/receipt_service.dart';
 import '../../../../shared/widgets/app_navigation_drawer.dart';
 import '../../../inventory/domain/models/product_model.dart';
 import '../../../inventory/utils/print_helper.dart';
+import '../../../orders/domain/models/order_model.dart';
+import '../../../orders/utils/order_label_service.dart';
 import '../../../sales/domain/models/sale_model.dart';
 import '../../data/settings_repository.dart';
 import '../../domain/models/print_settings.dart';
@@ -81,6 +83,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         cashierId: 'preview',
         customerName: 'أمينة بن صالح',
         customerIsVip: true,
+      );
+
+  static StoreOrder get _sampleOrder => StoreOrder(
+        id: 'preview',
+        orderNumber: 'TB-2026-0001',
+        type: 'purchase',
+        customer: const OrderCustomer(
+          fullName: 'أمينة بن صالح',
+          phone: '0551234567',
+          wilaya: 'باتنة',
+          address: 'عين التوتة — حي النصر',
+        ),
+        items: const [
+          OrderItem(
+              productId: '1', name: 'روب حجاب كلوش', price: 4500, qty: 1, size: '44',
+              color: 'كحلي'),
+          OrderItem(productId: '2', name: 'حجاب حرير', price: 1200, qty: 2, color: 'بيج'),
+        ],
+        subtotal: 6900,
+        total: 6900,
+        deposit: const OrderDeposit(required: 1000, status: 'unpaid'),
+        status: 'pending',
+        createdAt: DateTime.now(),
       );
 
   Future<void> _rebuildPreviews() async {
@@ -238,6 +263,47 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               },
               icon: const Icon(Icons.print),
               label: const Text('طباعة ملصق تجريبي'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        _section(
+          title: 'ملصق طلبيات المتجر الإلكتروني',
+          subtitle: 'ملصق كبير يُلصق على الطرد — الافتراضي 100×150 مم',
+          icon: Icons.local_shipping_outlined,
+          children: [
+            _printerPicker(
+              label: 'طابعة ملصقات الطلبات',
+              value: settings.orderLabelPrinter,
+              onChanged: (v) => _update((s) => s.copyWith(orderLabelPrinter: v)),
+              emptyLabel: 'نفس طابعة الوصولات',
+            ),
+            _numRow([
+              _num('العرض (مم)', settings.orderLabelWidthMm,
+                  (v) => _update((s) => s.copyWith(orderLabelWidthMm: v))),
+              _num('الارتفاع (مم)', settings.orderLabelHeightMm,
+                  (v) => _update((s) => s.copyWith(orderLabelHeightMm: v))),
+            ]),
+            _numRow([
+              _num('هامش داخلي (مم)', settings.orderLabelMarginMm,
+                  (v) => _update((s) => s.copyWith(orderLabelMarginMm: v)), min: 0, max: 15),
+              _num('تكبير الخط (×)', settings.orderLabelFontScale,
+                  (v) => _update((s) => s.copyWith(orderLabelFontScale: v)),
+                  min: 0.6, max: 2.0),
+            ]),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () async {
+                final ok = await OrderLabelService.printLabel(_sampleOrder,
+                    settings: ref.read(printSettingsProvider));
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text(ok ? 'أُرسل ملصق تجريبي ✓' : 'فُتحت نافذة الطباعة'),
+                  ));
+                }
+              },
+              icon: const Icon(Icons.print),
+              label: const Text('طباعة ملصق طلبية تجريبي'),
             ),
           ],
         ),
@@ -741,7 +807,8 @@ class _SecuritySection extends ConsumerWidget {
     }
 
     await ref.read(settingsRepositoryProvider).setPin(newCtrl.text.trim());
-    ref.read(isUnlockedProvider.notifier).unlock();
+    // يبقى قسم الإعدادات مفتوحاً فقط — المخزون والتقارير يطلبان الرقم بنفسيهما.
+    ref.read(unlockedSectionsProvider.notifier).unlock('الإعدادات');
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تم حفظ الرقم السرّي ✓'), backgroundColor: Colors.green),

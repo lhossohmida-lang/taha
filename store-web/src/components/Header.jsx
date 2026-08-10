@@ -29,7 +29,7 @@ export default function Header() {
 
         <Link to="/" className="flex min-h-11 flex-col justify-center leading-none">
           <span className="font-display text-xl text-ink">محل طه</span>
-          <span className="text-[10px] tracking-wider text-muted">للألبسة النسائية</span>
+          <span className="text-[10px] tracking-wider text-muted">حجاب وروب حجاب</span>
         </Link>
 
         <nav className="mr-auto hidden items-center gap-6 md:flex" aria-label="التنقّل الرئيسي">

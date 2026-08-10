@@ -75,7 +75,7 @@ export default function Shop() {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="ابحثي عن منتج..."
+            placeholder="ابحثي عن حجاب أو روب..."
             aria-label="البحث في المنتجات"
             className="h-12 w-full rounded-sm border border-ink/15 bg-white pe-4 ps-10 text-sm text-ink outline-none transition focus:border-gold"
           />

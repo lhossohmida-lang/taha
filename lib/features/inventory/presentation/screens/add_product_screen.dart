@@ -9,6 +9,7 @@ import '../../../../shared/widgets/barcode_scanner_dialog.dart' as c_dialog;
 import '../../data/product_repository.dart';
 import '../../domain/models/product_model.dart';
 import '../../domain/product_categories.dart';
+import '../../domain/product_options.dart';
 import '../../utils/product_images.dart';
 import '../widgets/chips_editor.dart';
 import '../widgets/product_images_editor.dart';
@@ -324,20 +325,21 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
 
               ChipsEditor(
                 label: 'المقاسات المتوفّرة',
-                hint: 'اكتب مقاساً ثم اضغط +',
+                hint: 'اكتب مقاساً أو اختر من الأسفل',
                 icon: Icons.straighten,
                 initialValues: _sizes,
-                suggestions: const ['S', 'M', 'L', 'XL', 'XXL', 'مقاس واحد'],
+                suggestions: ProductOptions.allSizes,
                 onChanged: (values) => _sizes = values,
               ),
               const SizedBox(height: 20),
 
               ChipsEditor(
                 label: 'الألوان المتوفّرة',
-                hint: 'اكتب لوناً ثم اضغط +',
+                hint: 'اكتب لوناً أو اختر من الأسفل',
                 icon: Icons.palette_outlined,
                 initialValues: _colors,
-                suggestions: const ['أسود', 'أبيض', 'بيج', 'كحلي', 'وردي', 'أخضر'],
+                suggestions: ProductOptions.colorNames,
+                showColorSwatches: true,
                 onChanged: (values) => _colors = values,
               ),
               const SizedBox(height: 20),

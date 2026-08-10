@@ -3,8 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../../../core/constants/app_constants.dart';
 import '../../../../shared/widgets/app_navigation_drawer.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../../settings/data/settings_repository.dart';
+import '../../data/order_repository.dart';
 import '../../domain/models/order_model.dart';
+import '../../utils/order_label_service.dart';
 import '../providers/orders_provider.dart';
 import 'order_details_screen.dart';
 
@@ -28,6 +34,103 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
   void dispose() {
     _searchController.dispose();
     super.dispose();
+  }
+
+  /// يفتح واجهة المتجر الإلكتروني في المتصفّح.
+  Future<void> _openOnlineStore() async {
+    final uri = Uri.parse(kOnlineStoreUrl);
+    try {
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!ok && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذّر فتح $kOnlineStoreUrl')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خطأ: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
+  }
+
+  Future<void> _printLabel(StoreOrder order) async {
+    try {
+      final silent = await OrderLabelService.printLabel(
+        order,
+        settings: ref.read(printSettingsProvider),
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(silent ? 'طُبع ملصق ${order.orderNumber} ✓' : 'فُتحت نافذة الطباعة'),
+          backgroundColor: Colors.green,
+        ));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خطأ في الطباعة: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteOrder(StoreOrder order) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: Colors.red),
+            SizedBox(width: 8),
+            Expanded(child: Text('حذف الطلبية', style: TextStyle(color: Colors.red))),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${order.orderNumber} — ${order.customer.fullName}'),
+            const SizedBox(height: 10),
+            const Text(
+              'تُحذف الطلبية نهائياً. إن كانت مؤكَّدة أو قيد التحضير فالأفضل '
+              'إلغاؤها أولاً حتى تُرجَع الكميات المحجوزة إلى المخزون.',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red, foregroundColor: Colors.white),
+            icon: const Icon(Icons.delete_forever),
+            label: const Text('حذف نهائي'),
+            onPressed: () => Navigator.pop(ctx, true),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    try {
+      await ref.read(orderRepositoryProvider).deleteOrder(order.id);
+      if (mounted) {
+        if (_selectedId == order.id) setState(() => _selectedId = null);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('تم حذف الطلبية ✓'),
+          backgroundColor: Colors.green,
+        ));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خطأ في الحذف: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
   }
 
   List<StoreOrder> _filter(List<StoreOrder> orders) {
@@ -54,6 +157,13 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
         title: const Text('الطلبات'),
         backgroundColor: Colors.white,
         elevation: 0,
+        actions: [
+          TextButton.icon(
+            onPressed: _openOnlineStore,
+            icon: const Icon(Icons.storefront, size: 18),
+            label: const Text('المتجر الإلكتروني'),
+          ),
+        ],
       ),
       body: ordersAsync.when(
         data: (orders) {
@@ -269,10 +379,28 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                 ),
               ],
             ),
-            trailing: Text(
-              '${order.total.toStringAsFixed(0)} د.ج',
-              style: TextStyle(
-                  fontWeight: FontWeight.bold, color: _statusColor(order.status), fontSize: 13),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${order.total.toStringAsFixed(0)} د.ج',
+                  style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: _statusColor(order.status),
+                      fontSize: 13),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.local_printshop_outlined,
+                      color: Color(0xFFA2829F), size: 20),
+                  tooltip: 'طباعة ملصق الطلبية',
+                  onPressed: () => _printLabel(order),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
+                  tooltip: 'حذف الطلبية',
+                  onPressed: () => _deleteOrder(order),
+                ),
+              ],
             ),
             onTap: () {
               if (isWide) {

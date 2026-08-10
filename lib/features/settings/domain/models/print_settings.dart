@@ -37,6 +37,15 @@ class PrintSettings {
   /// اسم طابعة الملصقات. فارغ = نفس طابعة الوصولات.
   final String ticketPrinter;
 
+  // ── ملصق طلبية المتجر الإلكتروني (ملصق شحن كبير) ──
+  final double orderLabelWidthMm;
+  final double orderLabelHeightMm;
+  final double orderLabelMarginMm;
+  final double orderLabelFontScale;
+
+  /// اسم طابعة ملصقات الطلبات. فارغ = نفس طابعة الوصولات.
+  final String orderLabelPrinter;
+
   const PrintSettings({
     this.receiptWidthMm = 82,
     this.receiptMarginLeftMm = 3,
@@ -55,6 +64,11 @@ class PrintSettings {
     this.ticketShowStoreName = false,
     this.ticketShowPrice = true,
     this.ticketPrinter = '',
+    this.orderLabelWidthMm = 100,
+    this.orderLabelHeightMm = 150,
+    this.orderLabelMarginMm = 4,
+    this.orderLabelFontScale = 1.0,
+    this.orderLabelPrinter = '',
   });
 
   static const PrintSettings defaults = PrintSettings();
@@ -77,6 +91,11 @@ class PrintSettings {
         'ticketShowStoreName': ticketShowStoreName,
         'ticketShowPrice': ticketShowPrice,
         'ticketPrinter': ticketPrinter,
+        'orderLabelWidthMm': orderLabelWidthMm,
+        'orderLabelHeightMm': orderLabelHeightMm,
+        'orderLabelMarginMm': orderLabelMarginMm,
+        'orderLabelFontScale': orderLabelFontScale,
+        'orderLabelPrinter': orderLabelPrinter,
       };
 
   static double _d(Map<String, dynamic> m, String k, double fallback) {
@@ -105,6 +124,11 @@ class PrintSettings {
       ticketShowStoreName: m['ticketShowStoreName'] ?? d.ticketShowStoreName,
       ticketShowPrice: m['ticketShowPrice'] ?? d.ticketShowPrice,
       ticketPrinter: m['ticketPrinter'] ?? d.ticketPrinter,
+      orderLabelWidthMm: _d(m, 'orderLabelWidthMm', d.orderLabelWidthMm),
+      orderLabelHeightMm: _d(m, 'orderLabelHeightMm', d.orderLabelHeightMm),
+      orderLabelMarginMm: _d(m, 'orderLabelMarginMm', d.orderLabelMarginMm),
+      orderLabelFontScale: _d(m, 'orderLabelFontScale', d.orderLabelFontScale),
+      orderLabelPrinter: m['orderLabelPrinter'] ?? d.orderLabelPrinter,
     );
   }
 
@@ -137,6 +161,11 @@ class PrintSettings {
     bool? ticketShowStoreName,
     bool? ticketShowPrice,
     String? ticketPrinter,
+    double? orderLabelWidthMm,
+    double? orderLabelHeightMm,
+    double? orderLabelMarginMm,
+    double? orderLabelFontScale,
+    String? orderLabelPrinter,
   }) {
     return PrintSettings(
       receiptWidthMm: receiptWidthMm ?? this.receiptWidthMm,
@@ -156,6 +185,11 @@ class PrintSettings {
       ticketShowStoreName: ticketShowStoreName ?? this.ticketShowStoreName,
       ticketShowPrice: ticketShowPrice ?? this.ticketShowPrice,
       ticketPrinter: ticketPrinter ?? this.ticketPrinter,
+      orderLabelWidthMm: orderLabelWidthMm ?? this.orderLabelWidthMm,
+      orderLabelHeightMm: orderLabelHeightMm ?? this.orderLabelHeightMm,
+      orderLabelMarginMm: orderLabelMarginMm ?? this.orderLabelMarginMm,
+      orderLabelFontScale: orderLabelFontScale ?? this.orderLabelFontScale,
+      orderLabelPrinter: orderLabelPrinter ?? this.orderLabelPrinter,
     );
   }
 }

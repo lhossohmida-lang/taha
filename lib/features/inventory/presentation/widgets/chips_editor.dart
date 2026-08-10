@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../domain/product_options.dart';
+
 /// حقل رقائق قابلة للإضافة والحذف (المقاسات، الألوان).
 class ChipsEditor extends StatefulWidget {
   final String label;
@@ -12,6 +14,9 @@ class ChipsEditor extends StatefulWidget {
 
   final void Function(List<String> values) onChanged;
 
+  /// يعرض دائرة لون بجانب كل اقتراح (يُستعمل في حقل الألوان).
+  final bool showColorSwatches;
+
   const ChipsEditor({
     super.key,
     required this.label,
@@ -20,6 +25,7 @@ class ChipsEditor extends StatefulWidget {
     required this.initialValues,
     required this.onChanged,
     this.suggestions = const [],
+    this.showColorSwatches = false,
   });
 
   @override
@@ -29,6 +35,7 @@ class ChipsEditor extends StatefulWidget {
 class _ChipsEditorState extends State<ChipsEditor> {
   late List<String> _values;
   final _controller = TextEditingController();
+  bool _expanded = false;
 
   @override
   void initState() {
@@ -59,11 +66,40 @@ class _ChipsEditorState extends State<ChipsEditor> {
     widget.onChanged(_values);
   }
 
+  Widget _suggestionChip(String label) {
+    final swatch = widget.showColorSwatches ? ProductOptions.colorValue(label) : null;
+    return ActionChip(
+      avatar: swatch == null
+          ? null
+          : Container(
+              width: 14,
+              height: 14,
+              decoration: BoxDecoration(
+                color: Color(swatch),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.black26),
+              ),
+            ),
+      label: Text(label, style: const TextStyle(fontSize: 12)),
+      onPressed: () => _add(label),
+      visualDensity: VisualDensity.compact,
+      backgroundColor: Colors.grey.withOpacity(0.08),
+      side: BorderSide(color: Colors.grey.withOpacity(0.25)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final available = widget.suggestions
+    var available = widget.suggestions
         .where((s) => !_values.any((v) => v.toLowerCase() == s.toLowerCase()))
         .toList();
+
+    // في الألوان نقدّم الأشهر حتى لا يضطر البائع للبحث في قائمة طويلة.
+    if (widget.showColorSwatches && !_expanded) {
+      final top = ProductOptions.topColors.where(available.contains).toList();
+      final rest = available.where((c) => !top.contains(c)).toList();
+      available = [...top, ...rest];
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -95,6 +131,18 @@ class _ChipsEditorState extends State<ChipsEditor> {
             runSpacing: 4,
             children: _values
                 .map((v) => Chip(
+                      avatar: !widget.showColorSwatches ||
+                              ProductOptions.colorValue(v) == null
+                          ? null
+                          : Container(
+                              width: 14,
+                              height: 14,
+                              decoration: BoxDecoration(
+                                color: Color(ProductOptions.colorValue(v)!),
+                                shape: BoxShape.circle,
+                                border: Border.all(color: Colors.black26),
+                              ),
+                            ),
                       label: Text(v),
                       deleteIcon: const Icon(Icons.close, size: 16),
                       onDeleted: () => _remove(v),
@@ -105,17 +153,29 @@ class _ChipsEditorState extends State<ChipsEditor> {
           ),
         ],
         if (available.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 6,
-            children: available
-                .map((s) => ActionChip(
-                      label: Text('+ $s', style: const TextStyle(fontSize: 12)),
-                      onPressed: () => _add(s),
-                      backgroundColor: Colors.grey.withOpacity(0.08),
-                      side: BorderSide(color: Colors.grey.withOpacity(0.25)),
-                    ))
-                .toList(),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Text('اقتراحات (${available.length})',
+                  style: const TextStyle(fontSize: 11, color: Colors.grey)),
+              const Spacer(),
+              if (available.length > 12)
+                TextButton(
+                  onPressed: () => setState(() => _expanded = !_expanded),
+                  child: Text(_expanded ? 'إخفاء' : 'عرض الكل',
+                      style: const TextStyle(fontSize: 11)),
+                ),
+            ],
+          ),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: _expanded ? 220 : 96),
+            child: SingleChildScrollView(
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 2,
+                children: available.map(_suggestionChip).toList(),
+              ),
+            ),
           ),
         ],
       ],

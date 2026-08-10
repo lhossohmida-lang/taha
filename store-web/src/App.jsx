@@ -25,7 +25,7 @@ function Footer() {
         <p className="font-display text-2xl text-ink">{STORE_NAME}</p>
         <Ornament className="my-4" />
         <p className="text-xs leading-relaxed text-muted">
-          ألبسة نسائية محتشمة بخامات فاخرة — التوصيل لكل ولايات الجزائر
+          حجاب وروب حجاب بخامات مريحة — التوصيل لكل ولايات الجزائر
         </p>
         <div className="mt-4 flex justify-center gap-4 text-sm">
           {WHATSAPP && (
