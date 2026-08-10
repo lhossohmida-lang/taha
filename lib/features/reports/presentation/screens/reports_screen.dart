@@ -15,6 +15,7 @@ import '../../../inventory/presentation/providers/inventory_provider.dart';
 import '../../../../shared/utils/receipt_service.dart';
 import '../../../../shared/widgets/invoice_preview_dialog.dart';
 import '../../../settings/data/settings_repository.dart';
+import '../widgets/stat_cards_grid.dart';
 import 'product_history_screen.dart';
 
 class ReportsScreen extends ConsumerStatefulWidget {
@@ -200,13 +201,6 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         elevation: 0,
         actions: [
           IconButton(
-            icon: const Icon(Icons.manage_search, color: Color(0xFFA2829F)),
-            tooltip: 'بحث عن منتج في كل السجل',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const ProductHistoryScreen()),
-            ),
-          ),
-          IconButton(
             icon: const Icon(Icons.delete_sweep_outlined, color: Colors.red),
             tooltip: 'حذف السجلات القديمة',
             onPressed: () => _showDeleteOldDataDialog(context),
@@ -252,80 +246,108 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               ),
             ),
 
-            // Summary cards
+            // خانة بحث كبيرة وواضحة عن منتج في كل السجل
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Material(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  elevation: 1.5,
+                  shadowColor: Colors.black26,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const ProductHistoryScreen()),
+                    ),
+                    child: Container(
+                      height: 60,
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFFA2829F).withOpacity(0.35)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.manage_search,
+                              color: Color(0xFFA2829F), size: 28),
+                          const SizedBox(width: 14),
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text('ابحث عن منتج في كل السجل',
+                                    style: TextStyle(
+                                        fontSize: 16, fontWeight: FontWeight.bold)),
+                                Text('بالباركود أو الكاميرا أو الاسم — كل الأوقات',
+                                    style: TextStyle(fontSize: 11, color: Colors.grey)),
+                              ],
+                            ),
+                          ),
+                          Icon(Icons.chevron_left,
+                              color: Colors.grey.shade400, size: 26),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+            // بطاقات الملخّص: ثلاث يميناً وثلاث يساراً ورأس المال دائرياً وسطاً
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.all(16),
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _StatCard(
-                            icon: Icons.trending_up,
-                            title: 'لروسات',
-                            value: '${totalAmount.toStringAsFixed(2)} د.ج',
-                            color: Colors.green,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _StatCard(
-                            icon: Icons.attach_money,
-                            title: 'الفائدة',
-                            value: '${totalProfit.toStringAsFixed(2)} د.ج',
-                            color: Colors.blue,
-                          ),
-                        ),
-                      ],
+                child: StatCardsGrid(
+                  right: [
+                    StatCardData(
+                      title: 'لروسات بعد المصاريف',
+                      value: totalAmount - periodExpenses,
+                      icon: Icons.account_balance,
+                      color: const Color(0xFF2E7D32),
+                      subtitle: 'المبيعات − المصاريف',
                     ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _StatCard(
-                            icon: Icons.account_balance_wallet,
-                            title: 'لكاس',
-                            value: '${cashBalance.toStringAsFixed(2)} د.ج',
-                            color: Colors.orange,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _StatCard(
-                            icon: Icons.inventory,
-                            title: 'راس المال',
-                            value: '${totalCapital.toStringAsFixed(2)} د.ج',
-                            color: Colors.purple,
-                          ),
-                        ),
-                      ],
+                    StatCardData(
+                      title: 'لكاس',
+                      value: cashBalance,
+                      icon: Icons.account_balance_wallet,
+                      color: const Color(0xFFEF6C00),
                     ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _StatCard(
-                            icon: Icons.savings,
-                            title: 'الفائدة بعد المصاريف',
-                            value: '${netProfit.toStringAsFixed(2)} د.ج',
-                            color: netProfit >= 0 ? Colors.teal : Colors.red,
-                            subtitle: 'المصاريف: ${periodExpenses.toStringAsFixed(2)} د.ج',
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _StatCard(
-                            icon: Icons.shopping_cart_checkout,
-                            title: 'راس المال المباع',
-                            value: '${soldCapital.toStringAsFixed(2)} د.ج',
-                            color: Colors.indigo,
-                            subtitle: 'تكلفة شراء ما بيع',
-                          ),
-                        ),
-                      ],
+                    StatCardData(
+                      title: 'الفائدة بعد المصاريف',
+                      value: netProfit,
+                      icon: Icons.savings,
+                      color: const Color(0xFF00838F),
+                      subtitle: 'المصاريف: ${periodExpenses.toStringAsFixed(0)} د.ج',
                     ),
                   ],
+                  left: [
+                    StatCardData(
+                      title: 'لاروسات',
+                      value: totalAmount,
+                      icon: Icons.trending_up,
+                      color: const Color(0xFF43A047),
+                    ),
+                    StatCardData(
+                      title: 'الفائدة',
+                      value: totalProfit,
+                      icon: Icons.attach_money,
+                      color: const Color(0xFF1E88E5),
+                    ),
+                    StatCardData(
+                      title: 'راس المال المباع',
+                      value: soldCapital,
+                      icon: Icons.shopping_basket_outlined,
+                      color: const Color(0xFF8E24AA),
+                    ),
+                  ],
+                  center: StatCardData(
+                    title: 'راس المال',
+                    value: totalCapital,
+                    icon: Icons.inventory,
+                    color: const Color(0xFFA2829F),
+                  ),
                 ),
               ),
             ),

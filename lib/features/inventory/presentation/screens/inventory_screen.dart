@@ -7,6 +7,7 @@ import '../../domain/models/product_model.dart';
 import '../../utils/product_images.dart';
 import '../../../../shared/widgets/app_navigation_drawer.dart';
 import '../../utils/print_helper.dart';
+import '../widgets/print_ticket_dialog.dart';
 import '../widgets/quantity_adjust_dialog.dart';
 import '../../../settings/data/settings_repository.dart';
 
@@ -265,10 +266,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                           IconButton(
                             icon: const Icon(Icons.print, color: Colors.blue),
                             tooltip: 'طباعة التيكت',
-                            onPressed: () => PrintHelper.printBarcodeTicket(
-                              product,
-                              settings: ref.read(printSettingsProvider),
-                            ),
+                            onPressed: () => showPrintTicketDialog(context, ref, product),
                           ),
                         ],
                       ),

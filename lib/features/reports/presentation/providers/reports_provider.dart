@@ -128,3 +128,11 @@ final netProfitProvider = Provider<double>((ref) {
   final expenses = ref.watch(filteredExpensesProvider).value ?? 0.0;
   return gross - expenses;
 });
+
+
+/// لروسات بعد المصاريف = مبيعات الفترة − كل ما خرج من الصندوق فيها.
+final netRevenueProvider = Provider<double>((ref) {
+  final revenue = ref.watch(filteredSalesTotalProvider);
+  final expenses = ref.watch(filteredExpensesProvider).value ?? 0.0;
+  return revenue - expenses;
+});

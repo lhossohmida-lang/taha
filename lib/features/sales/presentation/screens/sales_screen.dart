@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../providers/cart_provider.dart';
@@ -47,6 +48,25 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
   /// نص البحث الحالي في خانة البحث (اسم أو باركود).
   String _searchQuery = '';
 
+  /// تركيز مخصّص لالتقاط اختصارات لوحة المفاتيح على مستوى الشاشة.
+  final FocusNode _shortcutFocus = FocusNode(skipTraversal: true);
+
+  /// يلتقط Enter و Space فقط حين لا يكون المستخدم يكتب في حقل.
+  void _handleShortcut(KeyEvent event) {
+    if (event is! KeyDownEvent) return;
+    if (_isProcessing || _isScannerOpen) return;
+    // أثناء الكتابة في حقل البحث نترك المفاتيح له.
+    if (_focusNode.hasFocus) return;
+    if (ref.read(cartProvider).isEmpty) return;
+
+    if (event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+      _quickSaleNoPrint();
+    } else if (event.logicalKey == LogicalKeyboardKey.space) {
+      _quickSaleWithPrint();
+    }
+  }
+
   /// على الحاسوب نضع التركيز تلقائياً في حقل الباركود ليعمل قارئ الباركود
   /// السلكي مباشرة. على الهاتف لا نفعل ذلك حتى لا تُفتح لوحة المفاتيح فوراً.
   bool get _isDesktop =>
@@ -57,11 +77,14 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
   @override
   void initState() {
     super.initState();
-    if (_isDesktop) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _focusNode.requestFocus();
-      });
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_isDesktop) {
+        _focusNode.requestFocus();
+      } else {
+        _shortcutFocus.requestFocus();
+      }
+    });
   }
 
   void _refocusBarcodeField() {
@@ -74,6 +97,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
   void dispose() {
     _barcodeController.dispose();
     _focusNode.dispose();
+    _shortcutFocus.dispose();
     super.dispose();
   }
 
@@ -130,19 +154,31 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
   /// الكريدي والفارسمون والانتظار لها أزرارها أعلى السلة.
   void _checkout() => _startSale('نقدًا');
 
-  Future<void> _startSale(String paymentMethod) async {
+  /// Enter: بيع نقدي فوري بلا اسم زبون وبلا طباعة.
+  void _quickSaleNoPrint() => _startSale('نقدًا', print: false, askCustomer: false);
+
+  /// Space: بيع نقدي فوري مع الطباعة.
+  void _quickSaleWithPrint() => _startSale('نقدًا', askCustomer: false);
+
+  Future<void> _startSale(String paymentMethod, {bool print = true, bool askCustomer = true}) async {
     final cart = ref.read(cartProvider);
     if (cart.isEmpty) return;
 
     final subtotal = ref.read(cartProvider.notifier).totalAmount;
     final manualDiscount = ref.read(globalDiscountProvider);
 
-    final selection = await showCustomerSelectDialog(
-      context,
-      paymentMethod: paymentMethod,
-      allowSkip: paymentMethod == 'نقدًا',
-    );
-    if (selection == null || !mounted) return;
+    // Enter السريع يبيع نقداً بلا اسم زبون وبلا طباعة.
+    CustomerSelection? selection;
+    if (askCustomer) {
+      selection = await showCustomerSelectDialog(
+        context,
+        paymentMethod: paymentMethod,
+        allowSkip: paymentMethod == 'نقدًا',
+      );
+      if (selection == null || !mounted) return;
+    } else {
+      selection = const CustomerSelection(name: '', isVip: false);
+    }
 
     // تخفيض VIP يُضاف فوق أي تخفيض يدوي.
     double discount = manualDiscount;
@@ -173,7 +209,8 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
         await _processReservationSale(total, cart, selection);
         break;
       default:
-        await _processCashSale(paymentMethod, total, cart, discount, selection);
+        await _processCashSale(paymentMethod, total, cart, discount, selection,
+            print: print);
     }
   }
 
@@ -417,8 +454,9 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     double total,
     List<SaleItem> cart,
     double discount,
-    CustomerSelection selection,
-  ) async {
+    CustomerSelection selection, {
+    bool print = true,
+  }) async {
     setState(() => _isProcessing = true);
     try {
       final customer = await _resolveCustomer(selection);
@@ -447,8 +485,8 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
             );
       }
 
-      _finishSale('تمت عملية البيع بنجاح');
-      unawaited(_printReceiptSafely(sale));
+      _finishSale(print ? 'تمت عملية البيع بنجاح' : 'تمت البيعة بلا طباعة');
+      if (print) unawaited(_printReceiptSafely(sale));
     } catch (e) {
       if (mounted) {
         String errorMessage = e.toString().replaceAll('Exception: ', '');
@@ -474,7 +512,14 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     final subtotal = ref.watch(cartProvider.notifier).totalAmount;
     final isMobile = MediaQuery.sizeOf(context).width < 768;
 
-    return Scaffold(
+    return KeyboardListener(
+      focusNode: _shortcutFocus,
+      // اختصارات لوحة المفاتيح للبائع السريع:
+      //   Enter  → بيع نقدي فوري بلا اسم زبون وبلا طباعة
+      //   Space  → بيع نقدي فوري مع الطباعة
+      // لا تعمل أثناء الكتابة في حقل البحث حتى لا تُفسد الإدخال.
+      onKeyEvent: _handleShortcut,
+      child: Scaffold(
       extendBodyBehindAppBar: true,
       drawer: const AppNavigationDrawer(),
       appBar: AppBar(
@@ -566,6 +611,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

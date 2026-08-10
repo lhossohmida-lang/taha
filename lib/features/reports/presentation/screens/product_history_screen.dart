@@ -244,75 +244,117 @@ class _ProductHistoryScreenState extends ConsumerState<ProductHistoryScreen> {
     );
   }
 
+  Widget _detail(String label, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 1.5),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 96,
+              child: Text('$label:',
+                  style: const TextStyle(fontSize: 11, color: Colors.grey)),
+            ),
+            Expanded(
+              child: Text(value,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+            ),
+          ],
+        ),
+      );
+
   Widget _buildHit(_Hit hit) {
     final sale = hit.sale;
     final item = hit.item;
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: ListTile(
+      child: ExpansionTile(
+        // العنوان أسماء المنتجات لا رقم الفاتورة — الرقم يظهر عند الفتح.
         leading: CircleAvatar(
           backgroundColor: const Color(0xFFA2829F).withOpacity(0.12),
           child: const Icon(Icons.receipt, color: Color(0xFFA2829F), size: 20),
         ),
         title: Text(
-          'فاتورة ${ReceiptService.invoiceNumber(sale)}',
+          sale.items.map((e) => e.product.name).join('  +  '),
           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
         ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('${_dateFormat.format(sale.timestamp)} • ${sale.paymentMethod}'
-                '${(sale.customerName ?? '').isNotEmpty ? ' • ${sale.customerName}' : ''}'),
-            Text(
-              'الكمية ${item.quantity} × ${item.unitPrice.toStringAsFixed(2)} د.ج'
-              ' = ${item.total.toStringAsFixed(2)} د.ج',
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-            ),
-          ],
+        subtitle: Text(
+          'الكمية ${item.quantity} × ${item.unitPrice.toStringAsFixed(2)} د.ج'
+          ' = ${item.total.toStringAsFixed(2)} د.ج',
+          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
         ),
-        isThreeLine: true,
-        trailing: PopupMenuButton<String>(
-          onSelected: (value) {
-            switch (value) {
-              case 'preview':
-                showInvoicePreview(context, sale);
-                break;
-              case 'return':
-                _showReturnDialog(sale, item);
-                break;
-              case 'delete':
-                _deleteSale(sale);
-                break;
-            }
-          },
-          itemBuilder: (context) => const [
-            PopupMenuItem(
-              value: 'preview',
-              child: Row(children: [
-                Icon(Icons.image_outlined, size: 18),
-                SizedBox(width: 8),
-                Text('عرض الفاتورة'),
-              ]),
-            ),
-            PopupMenuItem(
-              value: 'return',
-              child: Row(children: [
-                Icon(Icons.undo, size: 18, color: Colors.orange),
-                SizedBox(width: 8),
-                Text('إرجاع المنتج'),
-              ]),
-            ),
-            PopupMenuItem(
-              value: 'delete',
-              child: Row(children: [
-                Icon(Icons.delete_outline, size: 18, color: Colors.red),
-                SizedBox(width: 8),
-                Text('حذف الفاتورة', style: TextStyle(color: Colors.red)),
-              ]),
-            ),
-          ],
-        ),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Divider(height: 1),
+          const SizedBox(height: 8),
+          _detail('رقم الفاتورة', ReceiptService.invoiceNumber(sale)),
+          _detail('وقت البيع', _dateFormat.format(sale.timestamp)),
+          _detail('طريقة الدفع', sale.paymentMethod),
+          if ((sale.customerName ?? '').isNotEmpty)
+            _detail('الزبون',
+                sale.customerName! + (sale.customerIsVip ? '  (VIP)' : '')),
+          _detail('إجمالي الفاتورة', '${sale.totalAmount.toStringAsFixed(2)} د.ج'),
+          if (sale.discount > 0)
+            _detail('التخفيض', '${sale.discount.toStringAsFixed(2)} د.ج'),
+          const SizedBox(height: 8),
+          const Text('كل منتجات هذه الفاتورة:',
+              style: TextStyle(fontSize: 11, color: Colors.grey)),
+          const SizedBox(height: 4),
+          ...sale.items.map((it) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 1),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(it.product.name,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: it.product.id == item.product.id
+                                ? FontWeight.bold
+                                : FontWeight.normal,
+                          )),
+                    ),
+                    Text('${it.quantity} × ${it.unitPrice.toStringAsFixed(2)}',
+                        style: const TextStyle(fontSize: 11)),
+                    const SizedBox(width: 8),
+                    Text('${it.total.toStringAsFixed(2)} د.ج',
+                        style: const TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.bold)),
+                  ],
+                ),
+              )),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => showInvoicePreview(context, sale),
+                  icon: const Icon(Icons.image_outlined, size: 16),
+                  label: const Text('عرض الفاتورة', style: TextStyle(fontSize: 12)),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(foregroundColor: Colors.orange),
+                  onPressed: () => _showReturnDialog(sale, item),
+                  icon: const Icon(Icons.undo, size: 16),
+                  label: const Text('إرجاع المنتج', style: TextStyle(fontSize: 12)),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+                  onPressed: () => _deleteSale(sale),
+                  icon: const Icon(Icons.delete_outline, size: 16),
+                  label: const Text('حذف الفاتورة', style: TextStyle(fontSize: 12)),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

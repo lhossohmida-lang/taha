@@ -11,99 +11,126 @@ import '../domain/models/product_model.dart';
 
 class PrintHelper {
   /// مقاس الملصق الفعلي كما هو مضبوط في الإعدادات.
+  ///
+  /// الهوامش صفر هنا عمداً: نتحكّم في الحواف داخلياً عبر Padding مع الإزاحة،
+  /// حتى نستطيع تحريك المحتوى في الاتجاهين لمعايرة الطابعة.
   static PdfPageFormat ticketFormat(PrintSettings s) => PdfPageFormat(
         mmToPt(s.ticketWidthMm),
         mmToPt(s.ticketHeightMm),
-        marginAll: mmToPt(s.ticketMarginMm),
+        marginAll: 0,
       );
 
-  /// يبني تيكت الباركود بحيث يملأ الملصق تماماً بلا زيادة ولا نقصان.
+  /// يبني تيكت الباركود ليملأ الملصق تماماً ويكون المحتوى في وسطه.
   ///
-  /// المقاس ثابت (لا لانهاية) لأن الملصق مقصوص مسبقاً، والمحتوى يُوزَّع
-  /// داخله بـ Expanded حتى لا يتجاوزه ولا يترك فراغاً.
+  /// [copies] عدد النسخ — كل نسخة صفحة مستقلّة بنفس المقاس.
   static Future<PreparedDocument> buildBarcodeTicket(
     Product product, {
     required PrintSettings settings,
+    int copies = 1,
   }) async {
     final theme = await PdfFonts.theme();
     final doc = pw.Document();
     final format = ticketFormat(settings);
+    final margin = mmToPt(settings.ticketMarginMm);
 
-    doc.addPage(
-      pw.Page(
-        pageFormat: format,
-        theme: theme,
-        textDirection: pw.TextDirection.rtl,
-        build: (context) {
-          return pw.Column(
-            mainAxisAlignment: pw.MainAxisAlignment.center,
-            crossAxisAlignment: pw.CrossAxisAlignment.center,
-            children: [
-              if (settings.ticketShowStoreName)
+    pw.Widget buildContent() {
+      return pw.Stack(
+        children: [
+          // إطار المعايرة: يرسم حدود الملصق كما يفهمها التطبيق.
+          // إن خرج الإطار عن الملصق الحقيقي فالإزاحة تحتاج ضبطاً.
+          if (settings.ticketShowFrame)
+            pw.Positioned.fill(
+              child: pw.Container(
+                decoration: pw.BoxDecoration(
+                  border: pw.Border.all(width: 0.5, color: PdfColors.grey600),
+                ),
+              ),
+            ),
+          pw.Padding(
+            padding: pw.EdgeInsets.only(
+              left: margin + mmToPt(settings.ticketOffsetXMm),
+              right: margin - mmToPt(settings.ticketOffsetXMm),
+              top: margin + mmToPt(settings.ticketOffsetYMm),
+              bottom: margin - mmToPt(settings.ticketOffsetYMm),
+            ),
+            child: pw.Column(
+              // المحتوى في وسط الملصق رأسياً وأفقياً، لا في زاويته.
+              mainAxisAlignment: pw.MainAxisAlignment.center,
+              crossAxisAlignment: pw.CrossAxisAlignment.center,
+              children: [
+                if (settings.ticketShowStoreName)
+                  pw.Text(
+                    AppConstants.storeDisplayName,
+                    style: pw.TextStyle(fontSize: settings.ticketCodeFontPt * 0.85),
+                    maxLines: 1,
+                    overflow: pw.TextOverflow.clip,
+                    textAlign: pw.TextAlign.center,
+                  ),
+
+                // اسم المنتج
                 pw.Text(
-                  AppConstants.storeDisplayName,
-                  style: pw.TextStyle(fontSize: settings.ticketCodeFontPt * 0.85),
+                  product.name,
+                  style: pw.TextStyle(
+                    fontSize: settings.ticketNameFontPt,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                  textAlign: pw.TextAlign.center,
                   maxLines: 1,
                   overflow: pw.TextOverflow.clip,
                 ),
 
-              // اسم المنتج — أوضح عنصر بعد الباركود
-              pw.Text(
-                product.name,
-                style: pw.TextStyle(
-                  fontSize: settings.ticketNameFontPt,
-                  fontWeight: pw.FontWeight.bold,
+                pw.SizedBox(height: 1),
+
+                // الباركود يأخذ المساحة المتبقّية فلا يتجاوز المحتوى الملصق أبداً
+                pw.Expanded(
+                  child: pw.BarcodeWidget(
+                    barcode: bc.Barcode.code128(),
+                    data: product.barcode,
+                    drawText: false,
+                    margin: pw.EdgeInsets.zero,
+                  ),
                 ),
-                textAlign: pw.TextAlign.center,
-                maxLines: 1,
-                overflow: pw.TextOverflow.clip,
-              ),
 
-              pw.SizedBox(height: 1),
-
-              // الباركود يأخذ كل المساحة المتبقّية بعد النصوص.
-              //
-              // كان بارتفاع ثابت، فإذا كبرت الخطوط أو صغر الملصق تتجاوز
-              // القائمة الارتفاع المتاح ويسقط آخر عنصر (السعر) بلا أي خطأ.
-              // Expanded يجعل المجموع مساوياً للارتفاع دائماً، ويكبّر
-              // الباركود إلى أقصى حد ممكن فيصير أوضح للقراءة.
-              pw.Expanded(
-                child: pw.BarcodeWidget(
-                  barcode: bc.Barcode.code128(),
-                  data: product.barcode,
-                  drawText: false, // نكتب الأرقام بأنفسنا بحجم نتحكّم فيه
-                  margin: pw.EdgeInsets.zero,
-                ),
-              ),
-
-              pw.SizedBox(height: 0.5),
-
-              pw.Text(
-                product.barcode,
-                style: pw.TextStyle(
-                  fontSize: settings.ticketCodeFontPt,
-                  fontWeight: pw.FontWeight.bold,
-                  letterSpacing: 0.4,
-                ),
-                maxLines: 1,
-              ),
-
-              if (settings.ticketShowPrice) ...[
                 pw.SizedBox(height: 0.5),
+
                 pw.Text(
-                  '${product.sellPrice.toStringAsFixed(2)} DA',
+                  product.barcode,
                   style: pw.TextStyle(
-                    fontSize: settings.ticketPriceFontPt,
+                    fontSize: settings.ticketCodeFontPt,
                     fontWeight: pw.FontWeight.bold,
+                    letterSpacing: 0.4,
                   ),
                   maxLines: 1,
                 ),
+
+                if (settings.ticketShowPrice) ...[
+                  pw.SizedBox(height: 0.5),
+                  pw.Text(
+                    '${product.sellPrice.toStringAsFixed(2)} DA',
+                    style: pw.TextStyle(
+                      fontSize: settings.ticketPriceFontPt,
+                      fontWeight: pw.FontWeight.bold,
+                    ),
+                    maxLines: 1,
+                  ),
+                ],
               ],
-            ],
-          );
-        },
-      ),
-    );
+            ),
+          ),
+        ],
+      );
+    }
+
+    for (int i = 0; i < copies.clamp(1, 200); i++) {
+      doc.addPage(
+        pw.Page(
+          pageFormat: format,
+          theme: theme,
+          textDirection: pw.TextDirection.rtl,
+          build: (context) => buildContent(),
+        ),
+      );
+    }
 
     return PreparedDocument(await doc.save(), format);
   }
@@ -111,8 +138,9 @@ class PrintHelper {
   static Future<bool> printBarcodeTicket(
     Product product, {
     required PrintSettings settings,
+    int copies = 1,
   }) async {
-    final doc = await buildBarcodeTicket(product, settings: settings);
+    final doc = await buildBarcodeTicket(product, settings: settings, copies: copies);
     return PrintService.printPdf(
       bytes: doc.bytes,
       name: 'Ticket_${product.barcode}',

@@ -389,54 +389,25 @@ class _AddTransactionDialogState extends ConsumerState<_AddTransactionDialog> {
             if (widget.type == 'Expense') ...[
               const Text('اختر حساب المستفيد (عامل أو مصروف) أو اكتب ملاحظة:'),
               const SizedBox(height: 8),
-              Autocomplete<Map<String, dynamic>>(
-                optionsBuilder: (textEditingValue) async {
-                  if (textEditingValue.text.isEmpty) {
-                    return const Iterable<Map<String, dynamic>>.empty();
-                  }
-                  final query = textEditingValue.text.toLowerCase();
-                  
-                  // Fetch users
-                  final storeId = ref.read(storeIdProvider) ?? '';
-                  final storeRef = FirebaseFirestore.instance.collection('stores').doc(storeId);
-                  final usersSnap = await storeRef.collection('users').get();
-                  final users = usersSnap.docs
-                      .map((d) => {'id': d.id, 'name': d.data()['name'] ?? '', 'type': 'employee'})
-                      .where((u) => (u['name'] as String).toLowerCase().contains(query));
-
-                  // Fetch expense accounts
-                  final expSnap = await storeRef.collection('expense_accounts').get();
-                  final expenses = expSnap.docs
-                      .map((d) => {'id': d.id, 'name': d.data()['name'] ?? '', 'type': 'expense_account'})
-                      .where((e) => (e['name'] as String).toLowerCase().contains(query));
-
-                  return [...users, ...expenses];
-                },
-                displayStringForOption: (option) => option['name'] as String,
-                onSelected: (option) {
+              // قائمة صريحة بدل Autocomplete: النسخة السابقة كانت تضيف
+              // مستمعاً على كل إعادة رسم يمسح الحساب المختار، فيُحفظ السحب
+              // بلا اسم حساب إطلاقاً.
+              _RecipientPicker(
+                selectedId: _selectedRecipientId,
+                onSelected: (id, name, type) {
                   setState(() {
-                    _selectedRecipientId = option['id'];
-                    _selectedRecipientType = option['type'];
+                    _selectedRecipientId = id;
+                    _selectedRecipientType = type;
+                    _noteController.text = name;
                   });
-                  _noteController.text = option['name'];
                 },
-                fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) {
-                  controller.addListener(() {
-                    if (controller.text != _noteController.text) {
-                      _noteController.text = controller.text;
-                      _selectedRecipientId = null;
-                      _selectedRecipientType = null;
-                    }
+                onCleared: () {
+                  setState(() {
+                    _selectedRecipientId = null;
+                    _selectedRecipientType = null;
                   });
-                  return TextField(
-                    controller: controller,
-                    focusNode: focusNode,
-                    decoration: const InputDecoration(
-                      labelText: 'الاسم أو الملاحظة', 
-                      border: OutlineInputBorder(),
-                    ),
-                  );
                 },
+                noteController: _noteController,
               ),
             ] else ...[
               TextField(
@@ -574,6 +545,157 @@ class _CloseCashboxDialogState extends ConsumerState<_CloseCashboxDialog> {
           style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.white),
           child: const Text('تأكيد الإغلاق'),
         ),
+      ],
+    );
+  }
+}
+
+
+/// اختيار المستفيد من السحب: عامل أو حساب مصروف.
+class _RecipientPicker extends ConsumerStatefulWidget {
+  final String? selectedId;
+  final void Function(String id, String name, String type) onSelected;
+  final VoidCallback onCleared;
+  final TextEditingController noteController;
+
+  const _RecipientPicker({
+    required this.selectedId,
+    required this.onSelected,
+    required this.onCleared,
+    required this.noteController,
+  });
+
+  @override
+  ConsumerState<_RecipientPicker> createState() => _RecipientPickerState();
+}
+
+class _RecipientPickerState extends ConsumerState<_RecipientPicker> {
+  List<Map<String, String>> _all = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final storeId = ref.read(storeIdProvider) ?? '';
+      final storeRef = FirebaseFirestore.instance.collection('stores').doc(storeId);
+
+      final users = await storeRef.collection('users').get();
+      final expenses = await storeRef.collection('expense_accounts').get();
+
+      final list = <Map<String, String>>[
+        for (final d in users.docs)
+          {'id': d.id, 'name': (d.data()['name'] ?? '').toString(), 'type': 'employee'},
+        for (final d in expenses.docs)
+          {
+            'id': d.id,
+            'name': (d.data()['name'] ?? '').toString(),
+            'type': 'expense_account'
+          },
+      ]..removeWhere((e) => (e['name'] ?? '').isEmpty);
+
+      if (mounted) setState(() { _all = list; _loading = false; });
+    } catch (e) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final query = widget.noteController.text.trim().toLowerCase();
+    final matches = query.isEmpty
+        ? _all
+        : _all.where((e) => e['name']!.toLowerCase().contains(query)).toList();
+
+    final selected = widget.selectedId == null
+        ? null
+        : _all.where((e) => e['id'] == widget.selectedId).firstOrNull;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: widget.noteController,
+          decoration: InputDecoration(
+            labelText: 'الاسم أو الملاحظة',
+            border: const OutlineInputBorder(),
+            suffixIcon: widget.selectedId == null
+                ? null
+                : IconButton(
+                    icon: const Icon(Icons.clear),
+                    tooltip: 'إلغاء ربط الحساب',
+                    onPressed: () {
+                      widget.onCleared();
+                      setState(() {});
+                    },
+                  ),
+          ),
+          onChanged: (_) {
+            if (widget.selectedId != null) widget.onCleared();
+            setState(() {});
+          },
+        ),
+        if (selected != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(
+              children: [
+                const Icon(Icons.link, size: 15, color: Colors.green),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'مرتبط بـ ${selected['type'] == 'employee' ? 'العامل' : 'حساب المصروف'}'
+                    ' «${selected['name']}»',
+                    style: const TextStyle(fontSize: 11, color: Colors.green),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (_loading)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: LinearProgressIndicator(minHeight: 2),
+          )
+        else if (widget.selectedId == null && matches.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          const Text('اختر الحساب لتُسجَّل العملية باسمه:',
+              style: TextStyle(fontSize: 11, color: Colors.grey)),
+          const SizedBox(height: 4),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 150),
+            child: Material(
+              color: Colors.transparent,
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: matches.length,
+                separatorBuilder: (_, __) => const Divider(height: 1),
+                itemBuilder: (context, i) {
+                  final item = matches[i];
+                  final isEmployee = item['type'] == 'employee';
+                  return ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                    leading: Icon(
+                      isEmployee ? Icons.person : Icons.receipt_long,
+                      size: 18,
+                      color: isEmployee ? Colors.blue : const Color(0xFFA2829F),
+                    ),
+                    title: Text(item['name']!, style: const TextStyle(fontSize: 13)),
+                    subtitle: Text(isEmployee ? 'عامل' : 'حساب مصروف',
+                        style: const TextStyle(fontSize: 10)),
+                    onTap: () => widget.onSelected(
+                        item['id']!, item['name']!, item['type']!),
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }

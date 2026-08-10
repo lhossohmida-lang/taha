@@ -37,6 +37,14 @@ class PrintSettings {
   /// اسم طابعة الملصقات. فارغ = نفس طابعة الوصولات.
   final String ticketPrinter;
 
+  /// إزاحة أفقية ورأسية للمحتوى داخل الملصق (مم، تقبل السالب).
+  /// تُستعمل لمعايرة طابعات الملصقات التي لا تبدأ الطباعة من حافّة الملصق.
+  final double ticketOffsetXMm;
+  final double ticketOffsetYMm;
+
+  /// يطبع إطاراً حول حدود الملصق — للمعايرة فقط، أطفئه بعد الضبط.
+  final bool ticketShowFrame;
+
   // ── ملصق طلبية المتجر الإلكتروني (ملصق شحن كبير) ──
   final double orderLabelWidthMm;
   final double orderLabelHeightMm;
@@ -64,6 +72,9 @@ class PrintSettings {
     this.ticketShowStoreName = false,
     this.ticketShowPrice = true,
     this.ticketPrinter = '',
+    this.ticketOffsetXMm = 0,
+    this.ticketOffsetYMm = 0,
+    this.ticketShowFrame = false,
     this.orderLabelWidthMm = 100,
     this.orderLabelHeightMm = 150,
     this.orderLabelMarginMm = 4,
@@ -91,6 +102,9 @@ class PrintSettings {
         'ticketShowStoreName': ticketShowStoreName,
         'ticketShowPrice': ticketShowPrice,
         'ticketPrinter': ticketPrinter,
+        'ticketOffsetXMm': ticketOffsetXMm,
+        'ticketOffsetYMm': ticketOffsetYMm,
+        'ticketShowFrame': ticketShowFrame,
         'orderLabelWidthMm': orderLabelWidthMm,
         'orderLabelHeightMm': orderLabelHeightMm,
         'orderLabelMarginMm': orderLabelMarginMm,
@@ -124,6 +138,9 @@ class PrintSettings {
       ticketShowStoreName: m['ticketShowStoreName'] ?? d.ticketShowStoreName,
       ticketShowPrice: m['ticketShowPrice'] ?? d.ticketShowPrice,
       ticketPrinter: m['ticketPrinter'] ?? d.ticketPrinter,
+      ticketOffsetXMm: _d(m, 'ticketOffsetXMm', d.ticketOffsetXMm),
+      ticketOffsetYMm: _d(m, 'ticketOffsetYMm', d.ticketOffsetYMm),
+      ticketShowFrame: m['ticketShowFrame'] ?? d.ticketShowFrame,
       orderLabelWidthMm: _d(m, 'orderLabelWidthMm', d.orderLabelWidthMm),
       orderLabelHeightMm: _d(m, 'orderLabelHeightMm', d.orderLabelHeightMm),
       orderLabelMarginMm: _d(m, 'orderLabelMarginMm', d.orderLabelMarginMm),
@@ -161,6 +178,9 @@ class PrintSettings {
     bool? ticketShowStoreName,
     bool? ticketShowPrice,
     String? ticketPrinter,
+    double? ticketOffsetXMm,
+    double? ticketOffsetYMm,
+    bool? ticketShowFrame,
     double? orderLabelWidthMm,
     double? orderLabelHeightMm,
     double? orderLabelMarginMm,
@@ -185,6 +205,9 @@ class PrintSettings {
       ticketShowStoreName: ticketShowStoreName ?? this.ticketShowStoreName,
       ticketShowPrice: ticketShowPrice ?? this.ticketShowPrice,
       ticketPrinter: ticketPrinter ?? this.ticketPrinter,
+      ticketOffsetXMm: ticketOffsetXMm ?? this.ticketOffsetXMm,
+      ticketOffsetYMm: ticketOffsetYMm ?? this.ticketOffsetYMm,
+      ticketShowFrame: ticketShowFrame ?? this.ticketShowFrame,
       orderLabelWidthMm: orderLabelWidthMm ?? this.orderLabelWidthMm,
       orderLabelHeightMm: orderLabelHeightMm ?? this.orderLabelHeightMm,
       orderLabelMarginMm: orderLabelMarginMm ?? this.orderLabelMarginMm,

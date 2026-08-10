@@ -98,16 +98,8 @@ class AppNavigationDrawer extends ConsumerWidget {
                       context.go('/orders');
                     },
                   ),
-                if (canSee('/customers'))
-                  _DrawerItem(
-                    icon: Icons.groups,
-                    title: 'الزبائن',
-                    isSelected: location.startsWith('/customers'),
-                    onTap: () {
-                      Navigator.pop(context);
-                      context.go('/customers');
-                    },
-                  ),
+                // «الزبائن» مخفي بطلب صاحب المحل — البيانات تبقى محفوظة
+                // ويمكن إعادته بإزالة هذا التعليق.
                 if (canSee('/credit'))
                   _DrawerItem(
                     icon: Icons.people,
