@@ -45,6 +45,13 @@ class PrintSettings {
   /// يطبع إطاراً حول حدود الملصق — للمعايرة فقط، أطفئه بعد الضبط.
   final bool ticketShowFrame;
 
+  /// الخطوة: المسافة من بداية ملصق إلى بداية الملصق التالي (الملصق + الفجوة).
+  ///
+  /// هذه أهم قيمة في طابعات الملصقات. إن كانت صفحتنا أقصر من الخطوة الحقيقية
+  /// تُهدر ملصقات فارغة بين كل طباعتين، وإن كانت أطول يتوزّع المحتوى على
+  /// ملصقين. صفر = استعمل ارتفاع الملصق نفسه.
+  final double ticketPitchMm;
+
   // ── ملصق طلبية المتجر الإلكتروني (ملصق شحن كبير) ──
   final double orderLabelWidthMm;
   final double orderLabelHeightMm;
@@ -75,6 +82,7 @@ class PrintSettings {
     this.ticketOffsetXMm = 0,
     this.ticketOffsetYMm = 0,
     this.ticketShowFrame = false,
+    this.ticketPitchMm = 0,
     this.orderLabelWidthMm = 100,
     this.orderLabelHeightMm = 150,
     this.orderLabelMarginMm = 4,
@@ -105,6 +113,7 @@ class PrintSettings {
         'ticketOffsetXMm': ticketOffsetXMm,
         'ticketOffsetYMm': ticketOffsetYMm,
         'ticketShowFrame': ticketShowFrame,
+        'ticketPitchMm': ticketPitchMm,
         'orderLabelWidthMm': orderLabelWidthMm,
         'orderLabelHeightMm': orderLabelHeightMm,
         'orderLabelMarginMm': orderLabelMarginMm,
@@ -141,6 +150,7 @@ class PrintSettings {
       ticketOffsetXMm: _d(m, 'ticketOffsetXMm', d.ticketOffsetXMm),
       ticketOffsetYMm: _d(m, 'ticketOffsetYMm', d.ticketOffsetYMm),
       ticketShowFrame: m['ticketShowFrame'] ?? d.ticketShowFrame,
+      ticketPitchMm: _d(m, 'ticketPitchMm', d.ticketPitchMm),
       orderLabelWidthMm: _d(m, 'orderLabelWidthMm', d.orderLabelWidthMm),
       orderLabelHeightMm: _d(m, 'orderLabelHeightMm', d.orderLabelHeightMm),
       orderLabelMarginMm: _d(m, 'orderLabelMarginMm', d.orderLabelMarginMm),
@@ -181,6 +191,7 @@ class PrintSettings {
     double? ticketOffsetXMm,
     double? ticketOffsetYMm,
     bool? ticketShowFrame,
+    double? ticketPitchMm,
     double? orderLabelWidthMm,
     double? orderLabelHeightMm,
     double? orderLabelMarginMm,
@@ -208,6 +219,7 @@ class PrintSettings {
       ticketOffsetXMm: ticketOffsetXMm ?? this.ticketOffsetXMm,
       ticketOffsetYMm: ticketOffsetYMm ?? this.ticketOffsetYMm,
       ticketShowFrame: ticketShowFrame ?? this.ticketShowFrame,
+      ticketPitchMm: ticketPitchMm ?? this.ticketPitchMm,
       orderLabelWidthMm: orderLabelWidthMm ?? this.orderLabelWidthMm,
       orderLabelHeightMm: orderLabelHeightMm ?? this.orderLabelHeightMm,
       orderLabelMarginMm: orderLabelMarginMm ?? this.orderLabelMarginMm,
@@ -215,6 +227,12 @@ class PrintSettings {
       orderLabelPrinter: orderLabelPrinter ?? this.orderLabelPrinter,
     );
   }
+}
+
+/// الارتفاع الفعلي للصفحة المرسلة للطابعة: الخطوة إن ضُبطت، وإلا ارتفاع الملصق.
+extension TicketPageHeight on PrintSettings {
+  double get effectiveTicketHeightMm =>
+      ticketPitchMm > 0 ? ticketPitchMm : ticketHeightMm;
 }
 
 /// تحويل مليمتر إلى نقاط PDF (1 بوصة = 72 نقطة = 25.4 مم).

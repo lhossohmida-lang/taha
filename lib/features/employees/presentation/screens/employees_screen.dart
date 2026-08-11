@@ -157,7 +157,6 @@ class _AddEmployeeDialogState extends ConsumerState<_AddEmployeeDialog> {
     '/credit': 'الكريديات',
     '/reservations': 'الفارسمون (الحجز)',
     '/reports': 'لاروسات',
-    '/ai': 'الدكاء الاستناعي',
   };
   final Set<String> _selectedScreens = {'/sales'};
   bool _isLoading = false;

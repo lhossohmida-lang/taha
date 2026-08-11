@@ -17,6 +17,8 @@ import '../../../../shared/widgets/glass_container.dart';
 import '../../../../shared/widgets/app_navigation_drawer.dart';
 import '../../../../shared/utils/receipt_service.dart';
 import '../../../settings/data/settings_repository.dart';
+import '../../../../shared/services/print_queue_service.dart';
+import '../../../../shared/services/remote_print.dart';
 import '../../../credit/domain/models/credit_account_model.dart';
 import '../../../credit/presentation/providers/credit_provider.dart';
 import '../../../credit/data/credit_repository.dart';
@@ -417,18 +419,35 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
   }
 
   /// طباعة تلقائية للوصل دون أي نافذة تأكيد.
+  ///
+  /// على الهاتف لا طابعة: يُرسَل الأمر إلى حاسوب المحل فيطبع هو الوصل.
   Future<void> _printReceiptSafely(
     Sale sale, {
     String title = 'وصل بيع',
     List<MapEntry<String, String>> extraTotals = const [],
   }) async {
     try {
-      await ReceiptService.printReceipt(
-        sale,
-        settings: ref.read(printSettingsProvider),
+      final where = await RemotePrint.run(
+        ref,
+        kind: PrintJobKind.receipt,
+        refId: sale.id,
         title: title,
-        extraTotals: extraTotals,
+        localPrint: () => ReceiptService.printReceipt(
+          sale,
+          settings: ref.read(printSettingsProvider),
+          title: title,
+          extraTotals: extraTotals,
+        ),
       );
+      if (mounted && where != PrintTarget.local) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(where == PrintTarget.sentToPc
+              ? 'أُرسل الوصل إلى طابعة الحاسوب 🖨'
+              : 'تعذّر إرسال الوصل إلى الحاسوب'),
+          backgroundColor:
+              where == PrintTarget.sentToPc ? Colors.blueGrey : Colors.orange,
+        ));
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -624,7 +643,6 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
   }) {
     final discount = ref.watch(globalDiscountProvider);
     final total = subtotal - discount;
-    final totalProfit = cart.fold<double>(0.0, (sum, item) => sum + ((item.unitPrice - item.product.purchasePrice) * item.quantity));
 
     return GlassContainer(
       padding: const EdgeInsets.all(12),
@@ -682,9 +700,35 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                                     ),
                                   ],
                                 ),
-                                Text('${item.unitPrice} د.ج', style: const TextStyle(color: Colors.grey, fontSize: 13)),
-                                Text('الفائدة: ${((item.unitPrice - item.product.purchasePrice) * item.quantity).toStringAsFixed(2)} د.ج', 
-                                  style: const TextStyle(color: Colors.green, fontSize: 12, fontWeight: FontWeight.bold)),
+                                // السعر مع زرَّي رفع وخفض بمئة دينار.
+                                // الفائدة لا تُعرض في السلة إطلاقاً — بطلب صاحب المحل.
+                                Row(
+                                  children: [
+                                    Text('${item.unitPrice} د.ج',
+                                        style: const TextStyle(color: Colors.grey, fontSize: 13)),
+                                    const SizedBox(width: 8),
+                                    _priceStepButton(
+                                      icon: Icons.remove,
+                                      color: const Color(0xFFFF3B30),
+                                      onTap: () {
+                                        final next = item.unitPrice - 100;
+                                        ref.read(cartProvider.notifier).updatePrice(
+                                            item.product, next < 0 ? 0 : next);
+                                      },
+                                    ),
+                                    const SizedBox(width: 4),
+                                    const Text('100',
+                                        style: TextStyle(fontSize: 10, color: Colors.grey)),
+                                    const SizedBox(width: 4),
+                                    _priceStepButton(
+                                      icon: Icons.add,
+                                      color: const Color(0xFF30D158),
+                                      onTap: () => ref
+                                          .read(cartProvider.notifier)
+                                          .updatePrice(item.product, item.unitPrice + 100),
+                                    ),
+                                  ],
+                                ),
                               ],
                             ),
                           ),
@@ -744,14 +788,6 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
               Text('${total.toStringAsFixed(2)} د.ج', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFFA2829F))),
             ],
           ),
-          const SizedBox(height: 4),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('إجمالي الفائدة', style: TextStyle(fontSize: 16, color: Colors.green, fontWeight: FontWeight.bold)),
-              Text('${totalProfit.toStringAsFixed(2)} د.ج', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.green)),
-            ],
-          ),
           const SizedBox(height: 16),
           Container(
             width: double.infinity,
@@ -785,6 +821,26 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// زر صغير لتعديل سعر المنتج بمئة دينار في كل ضغطة.
+  Widget _priceStepButton({
+    required IconData icon,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          color: color.withOpacity(0.12),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Icon(icon, size: 14, color: color),
       ),
     );
   }

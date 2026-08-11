@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../cashbox/domain/models/cash_transaction_model.dart';
 import '../../../sales/domain/models/sale_model.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
+import '../../../cashbox/presentation/providers/cashbox_provider.dart';
+import '../../../credit/presentation/providers/credit_provider.dart';
+import '../../../inventory/presentation/providers/inventory_provider.dart';
 
 // Date range state using Notifier (Riverpod 3.x compatible)
 class DateRangeNotifier extends Notifier<DateTime> {
@@ -196,3 +199,27 @@ final ledgerProvider = Provider<List<LedgerEntry>>((ref) {
 
   return entries;
 });
+
+
+/// قيمة المخزون بسعر البيع (لا بسعر الشراء) — أساس حساب الزكاة.
+final inventoryRetailValueProvider = Provider<double>((ref) {
+  final products = ref.watch(inventoryProvider).value ?? const [];
+  return products.fold<double>(
+      0.0, (sum, p) => sum + (p.sellPrice * p.quantity));
+});
+
+/// ديون الزبائن المتوقّع سدادها (ما تبقّى على حسابات الكريدي).
+final receivablesProvider = Provider<double>((ref) {
+  final accounts = ref.watch(creditAccountsProvider).value ?? const [];
+  return accounts.fold<double>(0.0, (sum, a) => sum + a.remainingAmount);
+});
+
+/// وعاء الزكاة = قيمة الملابس بسعر البيع + نقود الصندوق + ديون الزبائن.
+final zakatBaseProvider = Provider<double>((ref) {
+  return ref.watch(inventoryRetailValueProvider) +
+      ref.watch(cashboxBalanceProvider) +
+      ref.watch(receivablesProvider);
+});
+
+/// مقدار الزكاة = الوعاء × 2.5٪.
+final zakatProvider = Provider<double>((ref) => ref.watch(zakatBaseProvider) * 0.025);

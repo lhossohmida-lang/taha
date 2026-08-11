@@ -180,6 +180,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     final soldCapital = ref.watch(filteredSoldCapitalProvider);
     final withdrawals = ref.watch(filteredWithdrawalsProvider).value ?? const [];
     final ledger = ref.watch(ledgerProvider);
+    final zakat = ref.watch(zakatProvider);
+    final zakatBase = ref.watch(zakatBaseProvider);
 
     // Calculate total profit
     final totalProfit = sales.fold<double>(0.0, (sum, sale) {
@@ -350,6 +352,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     icon: Icons.inventory,
                     color: const Color(0xFFA2829F),
                   ),
+                  centerBack: StatCardData(
+                    title: 'الزكاة',
+                    value: zakat,
+                    icon: Icons.volunteer_activism,
+                    color: const Color(0xFF2E7D32),
+                  ),
+                  centerBackHint: 'الوعاء ${zakatBase.toStringAsFixed(0)} × 2.5٪',
                 ),
               ),
             ),
@@ -929,7 +938,7 @@ class _QuickChip extends StatelessWidget {
 
 
 /// سحب من الصندوق معروضاً كفاتورة داخل سجل التقارير.
-class _WithdrawalCard extends StatelessWidget {
+class _WithdrawalCard extends ConsumerWidget {
   final CashTransaction tx;
 
   const _WithdrawalCard({required this.tx});
@@ -955,8 +964,63 @@ class _WithdrawalCard extends StatelessWidget {
     }
   }
 
+  /// حذف السحب وإرجاع قيمته: تُحذف الحركة من الصندوق فيعود الرصيد كما كان،
+  /// ويُنقص المبلغ من مجموع حساب المصروف أو من سحوبات العامل.
+  Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(children: [
+          Icon(Icons.warning_amber_rounded, color: Colors.red),
+          SizedBox(width: 8),
+          Expanded(child: Text('حذف السحب', style: TextStyle(color: Colors.red))),
+        ]),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('حذف «\$_accountLabel» بمبلغ \${tx.amount.toStringAsFixed(2)} د.ج؟'),
+            const SizedBox(height: 10),
+            const Text(
+              'سيعود المبلغ إلى الصندوق ويُنقص من مجموع الحساب المرتبط به.',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red, foregroundColor: Colors.white),
+            icon: const Icon(Icons.delete_forever),
+            label: const Text('حذف وإرجاع المبلغ'),
+            onPressed: () => Navigator.pop(ctx, true),
+          ),
+        ],
+      ),
+    );
+
+    if (ok != true) return;
+
+    try {
+      await ref.read(cashboxRepositoryProvider).deleteTransaction(tx.id);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('تم حذف السحب وإرجاع \${tx.amount.toStringAsFixed(2)} د.ج ✓'),
+          backgroundColor: Colors.green,
+        ));
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خطأ في الحذف: \$e'), backgroundColor: Colors.red),
+        );
+      }
+    }
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final hasAccount = (tx.recipientName ?? '').trim().isNotEmpty;
 
     return Card(
@@ -1001,6 +1065,20 @@ class _WithdrawalCard extends StatelessWidget {
               ),
             ),
           if (tx.note.trim().isNotEmpty) _row('ملاحظة', tx.note.trim()),
+          const SizedBox(height: 8),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.red,
+                side: const BorderSide(color: Colors.red),
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: const Icon(Icons.delete_outline, size: 18),
+              label: const Text('حذف وإرجاع المبلغ'),
+              onPressed: () => _confirmDelete(context, ref),
+            ),
+          ),
         ],
       ),
     );

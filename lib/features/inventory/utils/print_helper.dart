@@ -14,9 +14,14 @@ class PrintHelper {
   ///
   /// الهوامش صفر هنا عمداً: نتحكّم في الحواف داخلياً عبر Padding مع الإزاحة،
   /// حتى نستطيع تحريك المحتوى في الاتجاهين لمعايرة الطابعة.
+  /// الصفحة بارتفاع «الخطوة» لا بارتفاع الملصق.
+  ///
+  /// طابعة الملصقات تتقدّم بمقدار الصفحة المرسلة. إن أرسلنا 20 مم والخطوة
+  /// الحقيقية أكبر، تخرج ملصقات فارغة بين كل طباعتين. الخطوة تُضبط من
+  /// الإعدادات وتُقاس من بداية ملصق إلى بداية الذي يليه.
   static PdfPageFormat ticketFormat(PrintSettings s) => PdfPageFormat(
         mmToPt(s.ticketWidthMm),
-        mmToPt(s.ticketHeightMm),
+        mmToPt(s.effectiveTicketHeightMm),
         marginAll: 0,
       );
 
@@ -32,6 +37,8 @@ class PrintHelper {
     final doc = pw.Document();
     final format = ticketFormat(settings);
     final margin = mmToPt(settings.ticketMarginMm);
+    // المحتوى محصور في ارتفاع الملصق، وما زاد من الخطوة يبقى فراغ الفجوة.
+    final labelHeight = mmToPt(settings.ticketHeightMm);
 
     pw.Widget buildContent() {
       return pw.Stack(
@@ -39,14 +46,20 @@ class PrintHelper {
           // إطار المعايرة: يرسم حدود الملصق كما يفهمها التطبيق.
           // إن خرج الإطار عن الملصق الحقيقي فالإزاحة تحتاج ضبطاً.
           if (settings.ticketShowFrame)
-            pw.Positioned.fill(
+            pw.Positioned(
+              left: 0,
+              top: 0,
               child: pw.Container(
+                width: format.width,
+                height: labelHeight,
                 decoration: pw.BoxDecoration(
                   border: pw.Border.all(width: 0.5, color: PdfColors.grey600),
                 ),
               ),
             ),
-          pw.Padding(
+          pw.SizedBox(
+            height: labelHeight,
+            child: pw.Padding(
             padding: pw.EdgeInsets.only(
               left: margin + mmToPt(settings.ticketOffsetXMm),
               right: margin - mmToPt(settings.ticketOffsetXMm),
@@ -116,6 +129,7 @@ class PrintHelper {
                 ],
               ],
             ),
+          ),
           ),
         ],
       );

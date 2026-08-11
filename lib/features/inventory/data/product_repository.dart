@@ -38,7 +38,8 @@ class ProductRepository {
   /// يكتب المنتج والمرآة معاً في عملية واحدة، فيظهر في المتجر فوراً.
   void _applyMirror(WriteBatch batch, Product product) {
     final mirrorRef = _publicProducts.doc(product.id);
-    if (product.publishedToStore) {
+    // المخزون الخاص لا يُنشر في المتجر إطلاقاً مهما كان publishedToStore.
+    if (product.publishedToStore && !product.specialStock) {
       batch.set(mirrorRef, product.toPublicMap());
     } else {
       // غير معروض = يُحذف من المرآة، لا يُكتب مخفياً (لا نسرّب ما لا يُعرض).
@@ -81,12 +82,69 @@ class ProductRepository {
     await batch.commit();
   }
 
+  /// نقل منتج إلى «المخزون الخاص» أو إرجاعه منه.
+  ///
+  /// النقل يُخرج قيمة المنتج من رأس المال (لأن المخزون الخاص مستثنى من
+  /// الحساب) ويُخرجه من المتجر الإلكتروني. الإرجاع يعيد كل ذلك كما كان.
+  Future<void> setSpecialStock(Product product, bool value) async {
+    final updated = product.copyWith(specialStock: value);
+    final batch = _firestore.batch();
+    batch.update(_products.doc(product.id), {'specialStock': value});
+    _applyMirror(batch, updated);
+    await batch.commit();
+  }
+
   Future<Product?> getProductByBarcode(String barcode) async {
     final query = await _products.where('barcode', isEqualTo: barcode).limit(1).get();
     if (query.docs.isNotEmpty) {
       return Product.fromFirestore(query.docs.first);
     }
     return null;
+  }
+
+  /// وقف تزامن منتج واحد مع المتجر أو إعادته.
+  ///
+  /// الإيقاف يحذف المنتج من الكتالوج العام فوراً فيختفي من الموقع، ويبقى
+  /// في المخزون كما هو. الإعادة تنشره من جديد.
+  Future<void> setPublishedToStore(Product product, bool value) async {
+    final updated = product.copyWith(publishedToStore: value);
+    final batch = _firestore.batch();
+    batch.update(_products.doc(product.id), {'publishedToStore': value});
+    _applyMirror(batch, updated);
+    await batch.commit();
+  }
+
+  /// إزالة التزامن عن كل المنتجات: يُفرَّغ الكتالوج العام ويصير المتجر
+  /// الإلكتروني فارغاً، والمخزون لا يُمسّ.
+  ///
+  /// يرجع عدد المنتجات التي أُزيلت من المتجر.
+  Future<int> unpublishAllFromStore() async {
+    final productsSnap = await _products.get();
+    final mirrorSnap = await _publicProducts.get();
+
+    const chunkSize = 400;
+
+    // 1) كل منتج يصير غير معروض، حتى لا تُعيده أي مزامنة لاحقة.
+    final docs = productsSnap.docs;
+    for (int i = 0; i < docs.length; i += chunkSize) {
+      final batch = _firestore.batch();
+      for (final doc in docs.skip(i).take(chunkSize)) {
+        batch.update(doc.reference, {'publishedToStore': false});
+      }
+      await batch.commit();
+    }
+
+    // 2) تفريغ المرآة العامة نفسها.
+    final mirrorDocs = mirrorSnap.docs;
+    for (int i = 0; i < mirrorDocs.length; i += chunkSize) {
+      final batch = _firestore.batch();
+      for (final doc in mirrorDocs.skip(i).take(chunkSize)) {
+        batch.delete(doc.reference);
+      }
+      await batch.commit();
+    }
+
+    return mirrorDocs.length;
   }
 
   /// يعيد بناء المرآة العامة بالكامل من المخزون.
@@ -109,7 +167,7 @@ class ProductRepository {
       for (final doc in docs.skip(i).take(chunkSize)) {
         final product = Product.fromFirestore(doc);
         liveIds.add(product.id);
-        if (product.publishedToStore) {
+        if (product.publishedToStore && !product.specialStock) {
           batch.set(_publicProducts.doc(product.id), product.toPublicMap());
           published++;
         } else {

@@ -41,8 +41,10 @@ class ExpenseDetailsScreen extends ConsumerWidget {
                     .collection('stores')
                     .doc(storeId)
                     .collection('cashbox_transactions')
+                    // بلا orderBy عمداً: الجمع بين where على حقل و orderBy
+                    // على حقل آخر يتطلّب فهرساً مركّباً في Firestore، وبدونه
+                    // يفشل الاستعلام برسالة خطأ. نرتّب محلياً بدل ذلك.
                     .where('recipientId', isEqualTo: account.id)
-                    .orderBy('timestamp', descending: true)
                     .snapshots();
               })(),
               builder: (context, snapshot) {
@@ -53,7 +55,11 @@ class ExpenseDetailsScreen extends ConsumerWidget {
                   return const Center(child: CircularProgressIndicator());
                 }
 
-                final docs = snapshot.data?.docs ?? [];
+                final docs = [...(snapshot.data?.docs ?? [])]..sort((a, b) {
+                  final ad = (a.data() as Map<String, dynamic>)['timestamp'];
+                  final bd = (b.data() as Map<String, dynamic>)['timestamp'];
+                  return (bd is String ? bd : '').compareTo(ad is String ? ad : '');
+                });
                 if (docs.isEmpty) {
                   return const Center(child: Text('لا توجد مصاريف مسجلة لهذا الحساب'));
                 }

@@ -9,6 +9,7 @@ import '../../../../shared/widgets/app_navigation_drawer.dart';
 import '../../utils/print_helper.dart';
 import '../widgets/print_ticket_dialog.dart';
 import '../widgets/quantity_adjust_dialog.dart';
+import 'special_stock_screen.dart';
 import '../../../settings/data/settings_repository.dart';
 
 class InventoryScreen extends ConsumerStatefulWidget {
@@ -69,6 +70,129 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     }
   }
 
+  /// وقف تزامن منتج واحد مع المتجر أو إعادته.
+  Future<void> _toggleStoreSync(Product product) async {
+    final remove = product.publishedToStore;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(remove ? Icons.link_off : Icons.storefront,
+                color: remove ? Colors.red : const Color(0xFFB8860B)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(remove ? 'إزالة من المتجر' : 'إعادة إلى المتجر',
+                  style: const TextStyle(fontSize: 17)),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(product.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Text(
+              remove
+                  ? 'سيُحذف هذا المنتج من المتجر الإلكتروني فوراً ولن يراه الزبائن. '
+                      'يبقى في المخزون كما هو ويمكن إعادته في أي وقت.'
+                  : 'سيُعرض هذا المنتج في المتجر الإلكتروني من جديد.',
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: remove ? Colors.red : const Color(0xFFB8860B),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(remove ? 'إزالة من المتجر' : 'إعادة'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+
+    try {
+      await ref
+          .read(productRepositoryProvider)
+          .setPublishedToStore(product, !remove);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(remove
+            ? 'أُزيل «${product.name}» من المتجر ✓'
+            : 'أُعيد «${product.name}» إلى المتجر ✓'),
+        backgroundColor: Colors.green,
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('خطأ: $e'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  /// إزالة التزامن عن كل المنتجات دفعة واحدة — يصير المتجر فارغاً.
+  Future<void> _unpublishAll() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: Colors.red),
+            SizedBox(width: 8),
+            Expanded(
+                child: Text('إزالة كل المنتجات من المتجر',
+                    style: TextStyle(color: Colors.red, fontSize: 17))),
+          ],
+        ),
+        content: const Text(
+          'سيُفرَّغ المتجر الإلكتروني من كل المنتجات، ويصبح كل منتج غير معروض. '
+          'المخزون لا يُمسّ: لا تُحذف منتجات ولا كميات ولا صور. '
+          'يمكنك إعادة أي منتج لاحقاً بزرّ «إعادة إلى المتجر».',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('إزالة الكل'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+          content: Text('جارٍ إزالة التزامن...'), duration: Duration(seconds: 30)),
+    );
+
+    try {
+      final removed =
+          await ref.read(productRepositoryProvider).unpublishAllFromStore();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: Text('أُزيل $removed منتجاً من المتجر ✓  المخزون كما هو.'),
+          backgroundColor: Colors.green,
+        ));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('فشلت الإزالة: $e'), backgroundColor: Colors.red),
+        );
+    }
+  }
+
   List<Product> _filter(List<Product> products) {
     final search = _query.trim().toLowerCase();
     if (search.isEmpty) return products;
@@ -99,6 +223,12 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                 case 'migrate':
                   context.push('/inventory/migrate-images');
                   break;
+                case 'special':
+                  context.push('/inventory/special');
+                  break;
+                case 'unpublish_all':
+                  _unpublishAll();
+                  break;
               }
             },
             itemBuilder: (context) => const [
@@ -119,6 +249,27 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                     Icon(Icons.cloud_upload_outlined, size: 18),
                     SizedBox(width: 8),
                     Text('ترحيل الصور القديمة'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'special',
+                child: Row(
+                  children: [
+                    Icon(Icons.lock_outline, size: 18),
+                    SizedBox(width: 8),
+                    Text('المخزون الخاص'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'unpublish_all',
+                child: Row(
+                  children: [
+                    Icon(Icons.link_off, size: 18, color: Colors.red),
+                    SizedBox(width: 8),
+                    Text('إزالة كل المنتجات من المتجر',
+                        style: TextStyle(color: Colors.red)),
                   ],
                 ),
               ),
@@ -267,6 +418,28 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                             icon: const Icon(Icons.print, color: Colors.blue),
                             tooltip: 'طباعة التيكت',
                             onPressed: () => showPrintTicketDialog(context, ref, product),
+                          ),
+                          // إزالة التزامن مع المتجر (أو إعادته).
+                          IconButton(
+                            icon: Icon(
+                              product.publishedToStore
+                                  ? Icons.link_off
+                                  : Icons.add_link,
+                              color: product.publishedToStore
+                                  ? Colors.red
+                                  : const Color(0xFFB8860B),
+                            ),
+                            tooltip: product.publishedToStore
+                                ? 'إزالة من المتجر الإلكتروني'
+                                : 'إعادة إلى المتجر الإلكتروني',
+                            onPressed: () => _toggleStoreSync(product),
+                          ),
+                          // نقل إلى المخزون الخاص: تخرج قيمته من رأس المال.
+                          IconButton(
+                            icon: const Icon(Icons.lock_outline, color: Color(0xFF6A5C8C)),
+                            tooltip: 'نقل إلى المخزون الخاص',
+                            onPressed: () =>
+                                showSpecialStockTransferDialog(context, ref, product),
                           ),
                         ],
                       ),

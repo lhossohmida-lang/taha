@@ -35,6 +35,11 @@ class Product {
   /// الكمية المحجوزة لطلبات مؤكَّدة لم تُشحن بعد.
   final int reserved;
 
+  /// «مخزون خاص»: بضاعة موضوعة جانباً لا تُحتسب في رأس المال ولا في الزكاة،
+  /// ولا تظهر في المخزون العادي ولا في نقطة البيع ولا في المتجر الإلكتروني.
+  /// إرجاعها إلى المخزون العادي يُعيد قيمتها إلى رأس المال كما كانت.
+  final bool specialStock;
+
   Product({
     required this.id,
     required this.name,
@@ -53,6 +58,7 @@ class Product {
     this.colors = const [],
     this.publishedToStore = true,
     this.reserved = 0,
+    this.specialStock = false,
   });
 
   /// الكمية المتاحة فعلياً للبيع (بعد خصم المحجوز).
@@ -77,6 +83,7 @@ class Product {
       'colors': colors,
       'publishedToStore': publishedToStore,
       'reserved': reserved,
+      'specialStock': specialStock,
     };
   }
 
@@ -107,6 +114,8 @@ class Product {
       // المنتجات القديمة بلا الحقل تُعتبر معروضة.
       publishedToStore: map['publishedToStore'] ?? true,
       reserved: map['reserved']?.toInt() ?? 0,
+      // المنتجات القديمة بلا الحقل ليست مخزوناً خاصاً.
+      specialStock: map['specialStock'] ?? false,
     );
   }
 
@@ -154,6 +163,7 @@ class Product {
     List<String>? colors,
     bool? publishedToStore,
     int? reserved,
+    bool? specialStock,
   }) {
     return Product(
       id: id ?? this.id,
@@ -173,6 +183,7 @@ class Product {
       colors: colors ?? this.colors,
       publishedToStore: publishedToStore ?? this.publishedToStore,
       reserved: reserved ?? this.reserved,
+      specialStock: specialStock ?? this.specialStock,
     );
   }
 }

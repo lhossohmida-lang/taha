@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../features/inventory/presentation/screens/inventory_screen.dart';
+import '../../features/inventory/presentation/screens/special_stock_screen.dart';
 import '../../features/inventory/presentation/screens/add_product_screen.dart';
 import '../../features/inventory/presentation/screens/image_migration_screen.dart';
 import '../../features/inventory/domain/models/product_model.dart';
@@ -10,7 +11,6 @@ import '../../features/sales/presentation/screens/sales_screen.dart';
 import '../../features/cashbox/presentation/screens/cashbox_screen.dart';
 import '../../features/credit/presentation/screens/credit_accounts_screen.dart';
 import '../../features/reports/presentation/screens/reports_screen.dart';
-import '../../features/ai_assistant/presentation/screens/ai_assistant_screen.dart';
 import '../../features/reservations/presentation/screens/reservations_screen.dart';
 import '../../features/auth/presentation/screens/login_screen.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
@@ -117,6 +117,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const AddProductScreen(),
       ),
       GoRoute(
+        path: '/inventory/special',
+        builder: (context, state) => const PinGate(
+            sectionName: 'المخزون الخاص', child: SpecialStockScreen()),
+      ),
+      GoRoute(
         path: '/inventory/migrate-images',
         builder: (context, state) => const ImageMigrationScreen(),
       ),
@@ -167,10 +172,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/reports',
         builder: (context, state) =>
             const PinGate(sectionName: 'التقارير', child: ReportsScreen()),
-      ),
-      GoRoute(
-        path: '/ai',
-        builder: (context, state) => const AiAssistantScreen(),
       ),
       GoRoute(
         path: '/expenses',

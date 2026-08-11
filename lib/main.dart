@@ -8,7 +8,9 @@ import 'package:flutter/foundation.dart';
 import 'core/constants/app_constants.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
+import 'features/auth/presentation/providers/auth_provider.dart';
 import 'firebase_options.dart';
+import 'shared/services/print_queue_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -39,11 +41,30 @@ void main() async {
   );
 }
 
-class TahaBoutiqueApp extends ConsumerWidget {
+class TahaBoutiqueApp extends ConsumerStatefulWidget {
   const TahaBoutiqueApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<TahaBoutiqueApp> createState() => _TahaBoutiqueAppState();
+}
+
+class _TahaBoutiqueAppState extends ConsumerState<TahaBoutiqueApp> {
+  /// المحل الذي شُغّل عليه عامل الطباعة، حتى لا نُعيد تشغيله كل إعادة رسم.
+  String? _printWorkerStore;
+
+  @override
+  Widget build(BuildContext context) {
+    // الحاسوب هو من يطبع: نشغّل عامل طابور الطباعة بمجرّد معرفة المحل،
+    // فيلتقط أوامر الطباعة القادمة من الهاتف ويطبعها على طابعته.
+    final storeId = ref.watch(storeIdProvider);
+    if (isPrintHost &&
+        storeId != null &&
+        storeId.isNotEmpty &&
+        storeId != _printWorkerStore) {
+      _printWorkerStore = storeId;
+      ref.read(printQueueWorkerProvider).start();
+    }
+
     return MaterialApp.router(
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,

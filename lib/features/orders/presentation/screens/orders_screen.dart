@@ -8,6 +8,8 @@ import '../../../../shared/widgets/app_navigation_drawer.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../settings/data/settings_repository.dart';
+import '../../../../shared/services/print_queue_service.dart';
+import '../../../../shared/services/remote_print.dart';
 import '../../data/order_repository.dart';
 import '../../domain/models/order_model.dart';
 import '../../utils/order_label_service.dart';
@@ -57,14 +59,25 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
 
   Future<void> _printLabel(StoreOrder order) async {
     try {
-      final silent = await OrderLabelService.printLabel(
-        order,
-        settings: ref.read(printSettingsProvider),
+      // تأكيد الطلب من الهاتف يطبع الملصق على حاسوب المحل.
+      final where = await RemotePrint.run(
+        ref,
+        kind: PrintJobKind.orderLabel,
+        refId: order.id,
+        localPrint: () => OrderLabelService.printLabel(
+          order,
+          settings: ref.read(printSettingsProvider),
+        ),
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(silent ? 'طُبع ملصق ${order.orderNumber} ✓' : 'فُتحت نافذة الطباعة'),
-          backgroundColor: Colors.green,
+          content: Text(switch (where) {
+            PrintTarget.local => 'طُبع ملصق ${order.orderNumber} ✓',
+            PrintTarget.sentToPc => 'أُرسل ملصق ${order.orderNumber} إلى الحاسوب 🖨',
+            PrintTarget.failed => 'تعذّر إرسال الملصق إلى الحاسوب',
+          }),
+          backgroundColor:
+              where == PrintTarget.failed ? Colors.orange : Colors.green,
         ));
       }
     } catch (e) {

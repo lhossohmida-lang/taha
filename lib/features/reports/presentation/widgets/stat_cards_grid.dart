@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 /// بيانات بطاقة إحصائية واحدة.
@@ -28,11 +30,19 @@ class StatCardsGrid extends StatelessWidget {
   final List<StatCardData> left;
   final StatCardData center;
 
+  /// الوجه الخلفي للدائرة (الزكاة) — يظهر بالضغط على الدائرة.
+  final StatCardData? centerBack;
+
+  /// سطر توضيحي يظهر أسفل الوجه الخلفي.
+  final String? centerBackHint;
+
   const StatCardsGrid({
     super.key,
     required this.right,
     required this.left,
     required this.center,
+    this.centerBack,
+    this.centerBackHint,
   });
 
   @override
@@ -42,7 +52,7 @@ class StatCardsGrid extends StatelessWidget {
     if (!isWide) {
       return Column(
         children: [
-          _CenterCircle(data: center),
+          _CenterCircle(front: center, back: centerBack, backHint: centerBackHint),
           const SizedBox(height: 14),
           for (final d in [...right, ...left])
             Padding(
@@ -69,8 +79,8 @@ class StatCardsGrid extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 14),
-        // الدائرة في المنتصف وفوقهم
-        _CenterCircle(data: center),
+        // الدائرة في المنتصف وفوقهم — بوجهين: رأس المال والزكاة
+        _CenterCircle(front: center, back: centerBack, backHint: centerBackHint),
         const SizedBox(width: 14),
         // اليسار
         Expanded(
@@ -187,74 +197,135 @@ class _StatCardState extends State<_StatCard> {
   }
 }
 
-/// بطاقة رأس المال — دائرية في منتصف الشبكة.
+/// الدائرة الوسطى — وجهان: رأس المال والزكاة، تنقلب بالضغط.
 class _CenterCircle extends StatefulWidget {
-  final StatCardData data;
+  final StatCardData front;
+  final StatCardData? back;
+  final String? backHint;
 
-  const _CenterCircle({required this.data});
+  const _CenterCircle({required this.front, this.back, this.backHint});
 
   @override
   State<_CenterCircle> createState() => _CenterCircleState();
 }
 
-class _CenterCircleState extends State<_CenterCircle> {
+class _CenterCircleState extends State<_CenterCircle>
+    with SingleTickerProviderStateMixin {
   bool _hover = false;
+  bool _showBack = false;
+  late final AnimationController _flip = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 480),
+  );
+
+  @override
+  void dispose() {
+    _flip.dispose();
+    super.dispose();
+  }
+
+  void _toggle() {
+    if (widget.back == null) return;
+    setState(() => _showBack = !_showBack);
+    if (_showBack) {
+      _flip.forward();
+    } else {
+      _flip.reverse();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final d = widget.data;
-
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOut,
-        transform: Matrix4.translationValues(0, _hover ? -3 : 0, 0),
-        width: 168,
-        height: 168,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: LinearGradient(
-            colors: [d.color.withOpacity(0.92), d.color],
-            begin: Alignment.topRight,
-            end: Alignment.bottomLeft,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: d.color.withOpacity(_hover ? 0.42 : 0.22),
-              blurRadius: _hover ? 26 : 14,
-              offset: Offset(0, _hover ? 10 : 5),
-            ),
-          ],
+      cursor: widget.back == null ? MouseCursor.defer : SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: _toggle,
+        child: AnimatedBuilder(
+          animation: _flip,
+          builder: (context, _) {
+            final angle = _flip.value * math.pi;
+            // بعد نصف الدوران نعرض الوجه الخلفي معكوساً ليُقرأ صحيحاً.
+            final isBackVisible = angle > math.pi / 2;
+            final data = isBackVisible ? (widget.back ?? widget.front) : widget.front;
+
+            return Transform(
+              alignment: Alignment.center,
+              transform: Matrix4.identity()
+                ..setEntry(3, 2, 0.0012)
+                ..rotateY(angle),
+              child: Transform(
+                alignment: Alignment.center,
+                transform: isBackVisible
+                    ? (Matrix4.identity()..rotateY(math.pi))
+                    : Matrix4.identity(),
+                child: _face(data, isBackVisible),
+              ),
+            );
+          },
         ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(d.icon, color: Colors.white, size: 26),
-            const SizedBox(height: 6),
-            Text(
-              d.title,
+      ),
+    );
+  }
+
+  Widget _face(StatCardData d, bool isBack) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOut,
+      transform: Matrix4.translationValues(0, _hover ? -3 : 0, 0),
+      width: 168,
+      height: 168,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          colors: [d.color.withOpacity(0.92), d.color],
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: d.color.withOpacity(_hover ? 0.42 : 0.22),
+            blurRadius: _hover ? 26 : 14,
+            offset: Offset(0, _hover ? 10 : 5),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(d.icon, color: Colors.white, size: 24),
+          const SizedBox(height: 5),
+          Text(d.title,
               style: const TextStyle(
-                  color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 2),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  d.value.toStringAsFixed(0),
-                  style: const TextStyle(
-                      color: Colors.white, fontSize: 26, fontWeight: FontWeight.bold),
-                  maxLines: 1,
-                ),
+                  color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 2),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                d.value.toStringAsFixed(0),
+                style: const TextStyle(
+                    color: Colors.white, fontSize: 25, fontWeight: FontWeight.bold),
+                maxLines: 1,
               ),
             ),
-            const Text('د.ج',
-                style: TextStyle(color: Colors.white70, fontSize: 11)),
+          ),
+          const Text('د.ج', style: TextStyle(color: Colors.white70, fontSize: 11)),
+          if (isBack && widget.backHint != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(widget.backHint!,
+                  style: const TextStyle(color: Colors.white70, fontSize: 9),
+                  textAlign: TextAlign.center,
+                  maxLines: 2),
+            ),
+          if (widget.back != null) ...[
+            const SizedBox(height: 3),
+            const Icon(Icons.flip_camera_android, color: Colors.white54, size: 13),
           ],
-        ),
+        ],
       ),
     );
   }

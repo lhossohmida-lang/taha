@@ -222,8 +222,35 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   (v) => _update((s) => s.copyWith(ticketHeightMm: v))),
             ]),
             _numRow([
+              _num('الخطوة بين ملصقين (مم)', settings.ticketPitchMm,
+                  (v) => _update((s) => s.copyWith(ticketPitchMm: v)), min: 0, max: 200),
               _num('هامش داخلي (مم)', settings.ticketMarginMm,
                   (v) => _update((s) => s.copyWith(ticketMarginMm: v)), min: 0, max: 5),
+            ]),
+            const Padding(
+              padding: EdgeInsets.only(bottom: 10),
+              child: Text(
+                'الخطوة = من بداية ملصق إلى بداية الذي يليه (الملصق + الفجوة). '
+                'صفر = نفس ارتفاع الملصق. اضبطها إن خرجت ملصقات فارغة بين كل طباعتين.',
+                style: TextStyle(fontSize: 11, color: Colors.grey),
+              ),
+            ),
+            _numRow([
+              _num('إزاحة أفقية (مم)', settings.ticketOffsetXMm,
+                  (v) => _update((s) => s.copyWith(ticketOffsetXMm: v)), min: -30, max: 30),
+              _num('إزاحة رأسية (مم)', settings.ticketOffsetYMm,
+                  (v) => _update((s) => s.copyWith(ticketOffsetYMm: v)), min: -30, max: 30),
+            ]),
+            SwitchListTile(
+              value: settings.ticketShowFrame,
+              onChanged: (v) => _update((s) => s.copyWith(ticketShowFrame: v)),
+              contentPadding: EdgeInsets.zero,
+              activeThumbColor: _gold,
+              title: const Text('إطار المعايرة'),
+              subtitle: const Text('يرسم حدود الملصق لضبط الإزاحة — أطفئه بعد الضبط',
+                  style: TextStyle(fontSize: 11)),
+            ),
+            _numRow([
               _num('خط السعر (pt)', settings.ticketPriceFontPt,
                   (v) => _update((s) => s.copyWith(ticketPriceFontPt: v)),
                   min: 3, max: 12),

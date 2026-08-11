@@ -87,6 +87,16 @@ class AppNavigationDrawer extends ConsumerWidget {
                       context.go('/inventory');
                     },
                   ),
+                if (canSee('/inventory'))
+                  _DrawerItem(
+                    icon: Icons.lock_outline,
+                    title: 'المخزون الخاص',
+                    isSelected: location.startsWith('/inventory/special'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      context.go('/inventory/special');
+                    },
+                  ),
                 if (canSee('/orders'))
                   _DrawerItem(
                     icon: Icons.shopping_bag,
@@ -129,16 +139,6 @@ class AppNavigationDrawer extends ConsumerWidget {
                     onTap: () {
                       Navigator.pop(context);
                       context.go('/reports');
-                    },
-                  ),
-                if (canSee('/ai'))
-                  _DrawerItem(
-                    icon: Icons.smart_toy,
-                    title: 'الدكاء الاستناعي',
-                    isSelected: location == '/ai',
-                    onTap: () {
-                      Navigator.pop(context);
-                      context.go('/ai');
                     },
                   ),
                 if (isAdmin)

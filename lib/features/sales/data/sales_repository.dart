@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../domain/models/sale_model.dart';
 import '../../auth/presentation/providers/auth_provider.dart';
+import '../../inventory/domain/models/product_model.dart';
 import 'package:uuid/uuid.dart';
 
 final salesRepositoryProvider = Provider<SalesRepository>((ref) {
@@ -210,6 +211,88 @@ class SalesRepository {
       'timestamp': DateTime.now().toIso8601String(),
       'userId': currentUserId,
     });
+
+    await batch.commit();
+  }
+
+  /// استبدال منتج داخل فاتورة بمنتج آخر.
+  ///
+  /// يُرجع القديم إلى المخزون ويُنقص الجديد منه، ويُصحّح مجموع الفاتورة،
+  /// ويسجّل فرق السعر في الصندوق: زيادة إن كان الجديد أغلى، خروج إن كان أرخص.
+  /// السعر الافتراضي للجديد هو سعر بيعه، ويمكن تمرير [newUnitPrice] لتثبيت غيره.
+  Future<void> replaceProductInSale({
+    required Sale sale,
+    required SaleItem oldItem,
+    required Product newProduct,
+    required int quantity,
+    double? newUnitPrice,
+    required String currentUserId,
+  }) async {
+    if (quantity <= 0 || quantity > oldItem.quantity) {
+      throw Exception('كمية الاستبدال غير صحيحة');
+    }
+
+    final unitPrice = newUnitPrice ?? newProduct.sellPrice;
+
+    // القراءات قبل الـ batch
+    final oldRef = await _resolveProductRef(oldItem);
+    final newRef = _products.doc(newProduct.id);
+    if (!(await newRef.get()).exists) {
+      throw Exception('المنتج البديل غير موجود في المخزون');
+    }
+
+    final oldValue = oldItem.unitPrice * quantity;
+    final newValue = unitPrice * quantity;
+    final difference = newValue - oldValue;
+
+    // بناء قائمة العناصر الجديدة: ننقص الكمية المستبدلة من القديم ونضيف الجديد.
+    final items = <SaleItem>[];
+    for (final item in sale.items) {
+      final isMatch = (item.product.id.isNotEmpty &&
+              item.product.id == oldItem.product.id) ||
+          (item.product.barcode.isNotEmpty &&
+              item.product.barcode == oldItem.product.barcode);
+      if (isMatch && item.quantity == oldItem.quantity) {
+        final remaining = item.quantity - quantity;
+        if (remaining > 0) {
+          items.add(SaleItem(
+              product: item.product,
+              quantity: remaining,
+              unitPrice: item.unitPrice));
+        }
+      } else {
+        items.add(item);
+      }
+    }
+    items.add(SaleItem(
+        product: newProduct, quantity: quantity, unitPrice: unitPrice));
+
+    final batch = _firestore.batch();
+
+    batch.update(_sales.doc(sale.id), {
+      'items': items.map((x) => x.toMap()).toList(),
+      'totalAmount': sale.totalAmount + difference,
+    });
+
+    // المنتج القديم يعود إلى الرفّ، والجديد يخرج منه.
+    if (oldRef != null) {
+      batch.update(oldRef, {'quantity': FieldValue.increment(quantity)});
+    }
+    batch.update(newRef, {'quantity': FieldValue.increment(-quantity)});
+
+    // فرق السعر في الصندوق — لا نسجّل شيئاً إن تساوى السعران.
+    if (difference.abs() > 0.009) {
+      final label = '${oldItem.product.name} ← ${newProduct.name}';
+      batch.set(_cashbox.doc(const Uuid().v4()), {
+        'type': difference > 0 ? 'Income' : 'Expense',
+        'amount': difference.abs(),
+        'note': 'فرق استبدال ($label) — فاتورة '
+            '${sale.id.length >= 8 ? sale.id.substring(0, 8).toUpperCase() : sale.id}',
+        'timestamp': DateTime.now().toIso8601String(),
+        'userId': currentUserId,
+        'saleId': sale.id,
+      });
+    }
 
     await batch.commit();
   }

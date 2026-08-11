@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../settings/data/settings_repository.dart';
+import '../../../../shared/services/print_queue_service.dart';
+import '../../../../shared/services/remote_print.dart';
 import '../../domain/models/product_model.dart';
 import '../../utils/print_helper.dart';
 
@@ -54,18 +56,29 @@ class _PrintTicketDialogState extends ConsumerState<_PrintTicketDialog> {
   Future<void> _print() async {
     setState(() => _printing = true);
     try {
-      final silent = await PrintHelper.printBarcodeTicket(
-        widget.product,
-        settings: ref.read(printSettingsProvider),
+      // على الهاتف يُرسَل الأمر إلى حاسوب المحل الموصول بطابعة الملصقات.
+      final where = await RemotePrint.run(
+        ref,
+        kind: PrintJobKind.ticket,
+        refId: widget.product.id,
         copies: _copies,
+        localPrint: () => PrintHelper.printBarcodeTicket(
+          widget.product,
+          settings: ref.read(printSettingsProvider),
+          copies: _copies,
+        ),
       );
       if (mounted) {
         Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(silent
-              ? 'طُبع $_copies ${_copies == 1 ? 'تيكت' : 'تيكتات'} ✓'
-              : 'فُتحت نافذة الطباعة'),
-          backgroundColor: Colors.green,
+          content: Text(switch (where) {
+            PrintTarget.local =>
+              'طُبع $_copies ${_copies == 1 ? 'تيكت' : 'تيكتات'} ✓',
+            PrintTarget.sentToPc => 'أُرسل الأمر إلى طابعة الحاسوب 🖨',
+            PrintTarget.failed => 'تعذّر إرسال الأمر إلى الحاسوب',
+          }),
+          backgroundColor:
+              where == PrintTarget.failed ? Colors.orange : Colors.green,
         ));
       }
     } catch (e) {

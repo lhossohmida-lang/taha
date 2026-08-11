@@ -11,6 +11,7 @@ import '../../../inventory/presentation/providers/inventory_provider.dart';
 import '../../../sales/data/sales_repository.dart';
 import '../../../sales/domain/models/sale_model.dart';
 import '../providers/reports_provider.dart';
+import '../widgets/replace_item_dialog.dart';
 
 /// سطر نتيجة: فاتورة تحوي المنتج المطلوب + العنصر المطابق داخلها.
 class _Hit {
@@ -346,6 +347,16 @@ class _ProductHistoryScreenState extends ConsumerState<ProductHistoryScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF6A5C8C)),
+                  onPressed: () => _showReplaceDialog(sale, item),
+                  icon: const Icon(Icons.swap_horiz, size: 16),
+                  label: const Text('استبدال', style: TextStyle(fontSize: 12)),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
                   onPressed: () => _deleteSale(sale),
                   icon: const Icon(Icons.delete_outline, size: 16),
@@ -357,6 +368,25 @@ class _ProductHistoryScreenState extends ConsumerState<ProductHistoryScreen> {
         ],
       ),
     );
+  }
+
+  /// بطاقة الاستبدال: تبحث عن البديل بالاسم أو بالباركود ثم تنفّذ التبديل.
+  Future<void> _showReplaceDialog(Sale sale, SaleItem item) async {
+    final userId = ref.read(currentUserProvider).value?.uid ?? '';
+    final done = await showDialog<bool>(
+      context: context,
+      builder: (_) => ReplaceItemDialog(
+        sale: sale,
+        oldItem: item,
+        currentUserId: userId,
+      ),
+    );
+    if (done == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('تم استبدال المنتج داخل الفاتورة ✓'),
+        backgroundColor: Colors.green,
+      ));
+    }
   }
 
   Future<void> _deleteSale(Sale sale) async {
