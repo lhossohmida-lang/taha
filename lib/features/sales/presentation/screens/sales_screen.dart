@@ -71,6 +71,15 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
 
     final key = event.logicalKey;
+
+    // Escape يُفرغ خانة البحث فيعود اختصار البيع جاهزاً فوراً.
+    if (key == LogicalKeyboardKey.escape) {
+      if (_barcodeController.text.isEmpty) return KeyEventResult.ignored;
+      _barcodeController.clear();
+      setState(() => _searchQuery = '');
+      return KeyEventResult.handled;
+    }
+
     final isEnter = key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter;
     final isSpace = key == LogicalKeyboardKey.space;
@@ -179,6 +188,18 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
       );
     }
 
+    _refocusBarcodeField();
+  }
+
+  /// إضافة منتج بالنقر على شبكة المنتجات.
+  ///
+  /// تفريغ خانة البحث هنا مقصود: ما دام فيها نصّ فإن Enter و Space يذهبان
+  /// للبحث لا لتأكيد البيع، وهذا كان يجعل الاختصارين يبدوان معطّلين بعد
+  /// البحث عن منتج بالاسم.
+  void _addFromGrid(Product product) {
+    ref.read(cartProvider.notifier).addProduct(product);
+    _barcodeController.clear();
+    setState(() => _searchQuery = '');
     _refocusBarcodeField();
   }
 
@@ -850,6 +871,22 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
               ),
             ),
           ),
+          // تذكير بالاختصارين حتى يعرف البائع أنهما موجودان ومتى يعملان.
+          if (_isDesktop)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                cart.isEmpty
+                    ? 'أضف منتجاً ثم اضغط Enter للبيع بلا طباعة أو Space مع الطباعة'
+                    : 'Enter = بيع فوري بلا طباعة  ·  Space = بيع فوري مع الطباعة',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: cart.isEmpty ? Colors.grey : const Color(0xFF2E7D32),
+                  fontWeight: cart.isEmpty ? FontWeight.normal : FontWeight.bold,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ),
         ],
       ),
     );
@@ -1060,7 +1097,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
           ),
           const SizedBox(height: 12),
           Expanded(
-            child: _QuickProductsGrid(query: _searchQuery),
+            child: _QuickProductsGrid(query: _searchQuery, onPick: _addFromGrid),
           ),
         ],
       ),
@@ -1314,7 +1351,11 @@ class _QuickProductsGrid extends ConsumerWidget {
   /// نص البحث: فارغ = عرض المنتجات السريعة فقط.
   final String query;
 
-  const _QuickProductsGrid({this.query = ''});
+  /// النقر على منتج يمرّ عبر الشاشة لتُفرغ خانة البحث أيضاً،
+  /// وإلّا بقي نص البحث فعطّل اختصاري Enter و Space.
+  final void Function(Product product) onPick;
+
+  const _QuickProductsGrid({this.query = '', required this.onPick});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1359,9 +1400,7 @@ class _QuickProductsGrid extends ConsumerWidget {
             return GlassContainer(
               padding: const EdgeInsets.all(12),
               child: InkWell(
-                onTap: () {
-                  ref.read(cartProvider.notifier).addProduct(product);
-                },
+                onTap: () => onPick(product),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [

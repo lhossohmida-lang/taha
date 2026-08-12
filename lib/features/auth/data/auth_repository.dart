@@ -79,6 +79,16 @@ class AuthRepository {
   }
 
   // Used by admin to create employees without signing out the admin
+  /// ينشئ حساب عامل جديد داخل متجر الأدمن.
+  ///
+  /// حساب Firebase الجديد يُنشأ على تطبيق ثانوي حتى لا يُسجَّل خروج الأدمن
+  /// (إنشاء مستخدم يُسجّل دخوله تلقائياً على نفس التطبيق).
+  ///
+  /// أمّا كتابة المستندين فيقوم بها الأدمن بجلسته هو — النسخة السابقة كانت
+  /// تكتب `user_store_map` عبر Firestore التطبيق الثانوي، وهذا مصدر أعطال
+  /// كثيرة (رمز العامل قد لا يكون جاهزاً بعد، ونسخة Firestore ثانية على
+  /// نفس الجهاز). قاعدة `user_store_map` الآن تسمح لصاحب المحل بإنشاء
+  /// خريطة عامله الجديد فقط.
   Future<void> createEmployeeAccount({
     required String email,
     required String password,
@@ -88,60 +98,111 @@ class AuthRepository {
     required String salaryType,
     required String adminStoreId, // storeId الأدمن الذي يضيف الموظف
   }) async {
-    // We use a secondary Firebase App to avoid signing out the current Admin
-    FirebaseApp secondaryApp;
-    try {
-      secondaryApp = Firebase.app('SecondaryApp');
-    } catch (e) {
-      secondaryApp = await Firebase.initializeApp(
-        name: 'SecondaryApp',
-        options: Firebase.app().options,
-      );
+    if (adminStoreId.trim().isEmpty) {
+      throw Exception('لم يُعرف المتجر — أعد تسجيل الدخول ثم حاول مجدداً');
     }
 
-    final secondaryAuth = FirebaseAuth.instanceFor(app: secondaryApp);
-    
-    final userCredential = await secondaryAuth.createUserWithEmailAndPassword(
-      email: email,
-      password: password,
-    );
+    // اسم فريد لكل محاولة: لو بقي تطبيق ثانوي من محاولة فاشلة سابقة لم
+    // نصطدم به، ولم نرث جلسته.
+    final appName = 'EmployeeSignup_${DateTime.now().microsecondsSinceEpoch}';
 
-    if (userCredential.user != null) {
-      final employeeUid = userCredential.user!.uid;
+    FirebaseApp? secondaryApp;
+    User? createdUser;
+
+    try {
+      secondaryApp = await Firebase.initializeApp(
+        name: appName,
+        options: Firebase.app().options,
+      );
+
+      final secondaryAuth = FirebaseAuth.instanceFor(app: secondaryApp);
+      final credential = await secondaryAuth.createUserWithEmailAndPassword(
+        email: email.trim(),
+        password: password,
+      );
+
+      createdUser = credential.user;
+      if (createdUser == null) {
+        throw Exception('تعذّر إنشاء الحساب — حاول مرّة أخرى');
+      }
+      final employeeUid = createdUser.uid;
+
       final employee = UserModel(
         uid: employeeUid,
-        email: email,
-        name: name,
+        email: email.trim(),
+        name: name.trim(),
         role: 'employee',
         allowedScreens: allowedScreens,
         salary: salary,
         salaryType: salaryType,
         createdAt: DateTime.now(),
-        storeId: adminStoreId, // الموظف ينتمي لمتجر الأدمن
+        storeId: adminStoreId,
       );
-      
-      // ترتيب الكتابتين مقصود، وكلٌّ بجلسة مختلفة، لأن قواعد Firestore
-      // تسمح لكلٍّ منهما بجهة واحدة فقط:
-      //
-      // 1) stores/{storeId}/users/{uid} — يكتبها الأدمن (belongsToStore).
-      //    العامل لا يستطيع لأن مستنده لم يُنشأ بعد.
-      await _storeUsers(adminStoreId).doc(employeeUid).set(employee.toMap());
 
-      // 2) user_store_map/{uid} — يكتبها العامل نفسه فقط
-      //    (allow write: request.auth.uid == uid).
-      //    جلسة secondaryAuth مسجّلة الآن باسم العامل بعد إنشائه، فنستعمل
-      //    نسخة Firestore المرتبطة بها.
-      await FirebaseFirestore.instanceFor(app: secondaryApp)
-          .collection('user_store_map')
-          .doc(employeeUid)
-          .set({
-        'storeId': adminStoreId,
-        'role': 'employee',
-      });
+      // الكتابتان بجلسة الأدمن وفي دفعة واحدة: إمّا أن ينجحا معاً أو لا
+      // يُكتب شيء، فلا يبقى عامل بلا خريطة متجر ولا خريطة بلا عامل.
+      final batch = _firestore.batch();
+      batch.set(_storeUsers(adminStoreId).doc(employeeUid), employee.toMap());
+      batch.set(
+        _firestore.collection('user_store_map').doc(employeeUid),
+        {'storeId': adminStoreId, 'role': 'employee'},
+      );
+      await batch.commit();
+    } on FirebaseAuthException catch (e) {
+      throw Exception(_authErrorMessage(e));
+    } on FirebaseException catch (e) {
+      // فشلت كتابة Firestore بعد إنشاء الحساب: نحذف الحساب حتى لا يبقى
+      // بريد محجوز بحساب لا يعمل، فيستطيع صاحب المحل إعادة المحاولة.
+      await _deleteOrphanAccount(createdUser);
+      throw Exception(_firestoreErrorMessage(e));
+    } catch (e) {
+      await _deleteOrphanAccount(createdUser);
+      rethrow;
+    } finally {
+      // الحذف في finally حتى لا يبقى تطبيق ثانوي معلّقاً عند أي فشل.
+      try {
+        await secondaryApp?.delete();
+      } catch (_) {}
     }
+  }
 
-    // Clean up
-    await secondaryApp.delete();
+  Future<void> _deleteOrphanAccount(User? user) async {
+    if (user == null) return;
+    try {
+      await user.delete();
+    } catch (_) {
+      // لا نُخفي الخطأ الأصلي إن تعذّر الحذف.
+    }
+  }
+
+  String _authErrorMessage(FirebaseAuthException e) {
+    switch (e.code) {
+      case 'email-already-in-use':
+        return 'هذا البريد مستعمل في حساب آخر — اختر بريداً غيره';
+      case 'invalid-email':
+        return 'صيغة البريد غير صحيحة';
+      case 'weak-password':
+        return 'كلمة المرور ضعيفة — اجعلها 6 أحرف على الأقل';
+      case 'operation-not-allowed':
+        return 'تسجيل الدخول بالبريد غير مفعّل في إعدادات Firebase';
+      case 'network-request-failed':
+        return 'لا يوجد اتصال بالإنترنت — الحساب يحتاج اتصالاً لإنشائه';
+      case 'too-many-requests':
+        return 'محاولات كثيرة متتالية — انتظر قليلاً ثم أعد المحاولة';
+      default:
+        return 'خطأ في إنشاء الحساب (${e.code}): ${e.message ?? ''}';
+    }
+  }
+
+  String _firestoreErrorMessage(FirebaseException e) {
+    if (e.code == 'permission-denied') {
+      return 'قواعد Firestore ترفض إضافة العامل. تأكّد من نشر آخر نسخة من '
+          'firestore.rules، ومن أن حسابك هو صاحب هذا المحل.';
+    }
+    if (e.code == 'unavailable') {
+      return 'تعذّر الوصول إلى قاعدة البيانات — تحقّق من الاتصال';
+    }
+    return 'خطأ في حفظ بيانات العامل (${e.code}): ${e.message ?? ''}';
   }
 
   // Auto-setup users created from Firebase Console as Admin
