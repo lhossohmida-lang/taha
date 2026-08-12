@@ -45,10 +45,7 @@ class _ReplaceItemDialogState extends ConsumerState<ReplaceItemDialog> {
   }
 
   Future<void> _scan() async {
-    final barcode = await showDialog<String>(
-      context: context,
-      builder: (_) => const c_dialog.BarcodeScannerDialog(),
-    );
+    final barcode = await c_dialog.scanBarcodeOnce(context);
     if (barcode == null || barcode.isEmpty) return;
     _searchController.text = barcode;
     setState(() => _query = barcode);

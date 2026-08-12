@@ -43,3 +43,10 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // ماسح الباركود الرسمي من جوجل (Google Code Scanner).
+    // واجهته هي التي تظهر بالزوايا الملوّنة وسطر «Scanned by Google»،
+    // ويعمل بلا صلاحية كاميرا لأن خدمات جوجل هي التي تفتح الكاميرا.
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+}

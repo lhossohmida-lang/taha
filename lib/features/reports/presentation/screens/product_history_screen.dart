@@ -52,10 +52,7 @@ class _ProductHistoryScreenState extends ConsumerState<ProductHistoryScreen> {
   }
 
   Future<void> _scanBarcode() async {
-    final barcode = await showDialog<String>(
-      context: context,
-      builder: (context) => const c_dialog.BarcodeScannerDialog(),
-    );
+    final barcode = await c_dialog.scanBarcodeOnce(context);
     if (barcode != null && barcode.isNotEmpty) {
       _controller.text = barcode;
       setState(() => _query = barcode);

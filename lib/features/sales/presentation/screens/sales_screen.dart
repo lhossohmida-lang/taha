@@ -40,7 +40,7 @@ class SalesScreen extends ConsumerStatefulWidget {
 
 class _SalesScreenState extends ConsumerState<SalesScreen> {
   final _barcodeController = TextEditingController();
-  final _focusNode = FocusNode();
+  late final FocusNode _focusNode = FocusNode(onKeyEvent: _searchFieldKey);
   bool _isProcessing = false;
 
   /// أثناء فتح نافذة الكاميرا لا نُعيد التركيز على حقل الباركود حتى لا تظهر
@@ -53,20 +53,50 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
   /// تركيز مخصّص لالتقاط اختصارات لوحة المفاتيح على مستوى الشاشة.
   final FocusNode _shortcutFocus = FocusNode(skipTraversal: true);
 
-  /// يلتقط Enter و Space فقط حين لا يكون المستخدم يكتب في حقل.
+  /// يلتقط Enter و Space حين يكون التركيز خارج حقل البحث (الهاتف عادةً).
   void _handleShortcut(KeyEvent event) {
     if (event is! KeyDownEvent) return;
-    if (_isProcessing || _isScannerOpen) return;
-    // أثناء الكتابة في حقل البحث نترك المفاتيح له.
+    // حقل البحث له معالجته الخاصة في [_searchFieldKey] فلا نُكرّرها.
     if (_focusNode.hasFocus) return;
-    if (ref.read(cartProvider).isEmpty) return;
+    _runShortcut(event.logicalKey);
+  }
 
-    if (event.logicalKey == LogicalKeyboardKey.enter ||
-        event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+  /// معالج مفاتيح حقل البحث نفسه.
+  ///
+  /// على الحاسوب يبقى التركيز دائماً في حقل الباركود (ليعمل القارئ السلكي)،
+  /// فلو انتظرنا أن يكون التركيز خارجه لما عمل Enter و Space أبداً — وهذا
+  /// كان سبب عدم تأكيد البيع بهما. الآن نلتقطهما هنا:
+  /// الحقل فارغ ⇒ اختصار بيع، الحقل فيه كتابة ⇒ نتركهما للبحث.
+  KeyEventResult _searchFieldKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+
+    final key = event.logicalKey;
+    final isEnter = key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter;
+    final isSpace = key == LogicalKeyboardKey.space;
+    if (!isEnter && !isSpace) return KeyEventResult.ignored;
+
+    // ما دام في الحقل نصّ فالمفتاح للبحث لا للبيع.
+    if (_barcodeController.text.trim().isNotEmpty) return KeyEventResult.ignored;
+
+    return _runShortcut(key) ? KeyEventResult.handled : KeyEventResult.ignored;
+  }
+
+  /// ينفّذ اختصار البيع. يرجع true إن نُفّذ فعلاً.
+  bool _runShortcut(LogicalKeyboardKey key) {
+    if (_isProcessing || _isScannerOpen) return false;
+    if (ref.read(cartProvider).isEmpty) return false;
+
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
       _quickSaleNoPrint();
-    } else if (event.logicalKey == LogicalKeyboardKey.space) {
-      _quickSaleWithPrint();
+      return true;
     }
+    if (key == LogicalKeyboardKey.space) {
+      _quickSaleWithPrint();
+      return true;
+    }
+    return false;
   }
 
   /// على الحاسوب نضع التركيز تلقائياً في حقل الباركود ليعمل قارئ الباركود
@@ -1014,12 +1044,8 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                     // مسح متواصل: كل منتج يُمسح يدخل السلة مباشرة، والسلة
                     // تُزامَن آنياً مع بقية الأجهزة (الهاتف ↔ الحاسوب).
                     _isScannerOpen = true;
-                    await showDialog<void>(
-                      context: context,
-                      builder: (context) => c_dialog.BarcodeScannerDialog(
-                        onDetected: _processBarcode,
-                      ),
-                    );
+                    // ماسح جوجل الرسمي: يُعاد فتحه بعد كل قراءة حتى الإلغاء.
+                    await c_dialog.scanBarcodeContinuous(context, _processBarcode);
                     _isScannerOpen = false;
                     _refocusBarcodeField();
                   },

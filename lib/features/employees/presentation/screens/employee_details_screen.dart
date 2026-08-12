@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../../cashbox/domain/models/cash_transaction_model.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
+import '../widgets/employee_sales_tab.dart';
 
 class EmployeeDetailsScreen extends ConsumerWidget {
   final UserModel employee;
@@ -12,11 +13,30 @@ class EmployeeDetailsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(employee.name),
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(employee.name),
+          bottom: const TabBar(
+            tabs: [
+              Tab(icon: Icon(Icons.receipt_long), text: 'مبيعاته'),
+              Tab(icon: Icon(Icons.money_off), text: 'سحوباته'),
+            ],
+          ),
+        ),
+        body: TabBarView(
+          children: [
+            EmployeeSalesTab(employee: employee),
+            _withdrawalsTab(ref),
+          ],
+        ),
       ),
-      body: Padding(
+    );
+  }
+
+  Widget _withdrawalsTab(WidgetRef ref) {
+    return Padding(
         padding: const EdgeInsets.all(16.0),
         child: StreamBuilder<QuerySnapshot>(
           stream: (() {
@@ -47,7 +67,7 @@ class EmployeeDetailsScreen extends ConsumerWidget {
 
             return Column(
               children: [
-                _buildEmployeeInfoCard(context, totalTaken),
+                _buildEmployeeInfoCard(ref.context, totalTaken),
                 const SizedBox(height: 24),
                 const Align(
                   alignment: Alignment.centerRight,
@@ -81,7 +101,6 @@ class EmployeeDetailsScreen extends ConsumerWidget {
             );
           },
         ),
-      ),
     );
   }
 

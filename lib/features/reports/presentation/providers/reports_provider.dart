@@ -201,6 +201,17 @@ final ledgerProvider = Provider<List<LedgerEntry>>((ref) {
 });
 
 
+/// فواتير عامل واحد: كل ما باعه، من الأحدث إلى الأقدم، بلا حصر بفترة.
+///
+/// تُعرض في بطاقة حسابه لمعرفة ما باعه فعلاً لا كم سحب فقط.
+final employeeSalesProvider =
+    Provider.family<List<Sale>, String>((ref, employeeUid) {
+  final sales = ref.watch(salesReportsProvider).value ?? const <Sale>[];
+  final list = sales.where((s) => s.cashierId == employeeUid).toList()
+    ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+  return list;
+});
+
 /// قيمة المخزون بسعر البيع (لا بسعر الشراء) — أساس حساب الزكاة.
 final inventoryRetailValueProvider = Provider<double>((ref) {
   final products = ref.watch(inventoryProvider).value ?? const [];

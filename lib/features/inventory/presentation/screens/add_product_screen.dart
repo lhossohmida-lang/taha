@@ -251,10 +251,7 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
                     icon: const Icon(Icons.camera_alt, color: Colors.blue),
                     tooltip: 'مسح بالكاميرا',
                     onPressed: () async {
-                      final barcode = await showDialog<String>(
-                        context: context,
-                        builder: (context) => const c_dialog.BarcodeScannerDialog(),
-                      );
+                      final barcode = await c_dialog.scanBarcodeOnce(context);
                       if (barcode != null && barcode.isNotEmpty) {
                         setState(() => _barcodeController.text = barcode);
                       }

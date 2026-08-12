@@ -1,6 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+
+import '../services/google_code_scanner.dart';
 
 class BarcodeScannerDialog extends StatefulWidget {
   /// إذا تم تمريرها، تبقى الكاميرا مفتوحة ويُستدعى هذا التابع عند كل مسح
@@ -140,4 +143,55 @@ class _BarcodeScannerDialogState extends State<BarcodeScannerDialog> {
       ),
     );
   }
+}
+
+/// يمسح باركوداً واحداً.
+///
+/// يستعمل ماسح جوجل الرسمي على أندرويد (الواجهة ذات الزوايا الملوّنة)،
+/// ويرجع إلى كاميرا التطبيق على ويندوز أو إن تعذّر تشغيل ماسح جوجل.
+Future<String?> scanBarcodeOnce(BuildContext context) async {
+  if (GoogleCodeScanner.isAvailable) {
+    try {
+      return await GoogleCodeScanner.scan();
+    } catch (e) {
+      debugPrint('scanBarcodeOnce: google scanner failed -> $e');
+      if (!context.mounted) return null;
+      // لا نُسقط الميزة: نُكمل بالماسح البديل.
+    }
+  }
+  if (!context.mounted) return null;
+  return showDialog<String>(
+    context: context,
+    builder: (_) => const BarcodeScannerDialog(),
+  );
+}
+
+/// مسح متواصل: كل باركود يُمرَّر إلى [onCode] ثم يُعاد فتح الماسح.
+///
+/// ماسح جوجل يمسح مرّة واحدة ويُغلق، فنُعيد فتحه بعد كل قراءة حتى يلغي
+/// المستخدم. هكذا يبقى ماسح جوجل نفسه مستعملاً في نقطة البيع أيضاً.
+Future<void> scanBarcodeContinuous(
+  BuildContext context,
+  Future<void> Function(String code) onCode,
+) async {
+  if (GoogleCodeScanner.isAvailable) {
+    while (true) {
+      String? code;
+      try {
+        code = await GoogleCodeScanner.scan();
+      } catch (e) {
+        debugPrint('scanBarcodeContinuous: google scanner failed -> $e');
+        break; // نرجع إلى الماسح البديل بالأسفل
+      }
+      if (code == null) return; // ألغى المستخدم = انتهى المسح
+      await onCode(code);
+      if (!context.mounted) return;
+    }
+  }
+
+  if (!context.mounted) return;
+  await showDialog<void>(
+    context: context,
+    builder: (_) => BarcodeScannerDialog(onDetected: (c) => onCode(c)),
+  );
 }
