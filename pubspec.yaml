@@ -36,6 +36,8 @@ dependencies:
   barcode_widget: ^2.0.4
   pdf: ^3.13.0
   printing: ^5.15.0
+  # استدعاء winspool/gdi32 مباشرة لفحص ما يفعله درايفر الطابعة فعلاً
+  ffi: ^2.1.3
   speech_to_text: ^7.4.0
   speech_to_text_windows: ^1.0.1
 

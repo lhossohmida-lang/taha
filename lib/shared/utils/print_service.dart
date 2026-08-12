@@ -89,7 +89,12 @@ class PrintService {
             usePrinterSettings: false,
           );
           if (ok) return true;
+          // الطابعة موجودة لكن الطباعة المباشرة أرجعت false. لا نُعيد
+          // الإرسال عبر نافذة الطباعة هنا: قد تكون الورقة خرجت فعلاً
+          // فتُطبع نسخة ثانية ويُهدر ملصق. نكتفي بالإبلاغ.
+          debugPrint('PrintService: direct print returned false for "${printer.name}"');
           clearCache();
+          return false;
         }
       }
     } catch (e) {

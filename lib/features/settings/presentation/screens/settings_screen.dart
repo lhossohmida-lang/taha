@@ -13,6 +13,7 @@ import '../../../orders/domain/models/order_model.dart';
 import '../../../orders/utils/order_label_service.dart';
 import '../../../sales/domain/models/sale_model.dart';
 import '../../data/settings_repository.dart';
+import '../widgets/printer_probe_card.dart';
 import '../../domain/models/print_settings.dart';
 
 const _gold = Color(0xFFC6A449);
@@ -234,6 +235,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 'صفر = نفس ارتفاع الملصق. اضبطها إن خرجت ملصقات فارغة بين كل طباعتين.',
                 style: TextStyle(fontSize: 11, color: Colors.grey),
               ),
+            ),
+            const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: PrinterProbeCard(),
             ),
             _numRow([
               _num('إزاحة أفقية (مم)', settings.ticketOffsetXMm,
