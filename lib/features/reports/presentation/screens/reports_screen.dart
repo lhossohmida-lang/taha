@@ -174,14 +174,12 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     final start = ref.watch(reportStartDateProvider);
     final end = ref.watch(reportEndDateProvider);
     final salesAsync = ref.watch(salesReportsProvider);
-    final inventoryAsync = ref.watch(inventoryProvider);
     final periodExpenses = ref.watch(filteredExpensesProvider).value ?? 0.0;
     final netProfit = ref.watch(netProfitProvider);
     final soldCapital = ref.watch(filteredSoldCapitalProvider);
     final withdrawals = ref.watch(filteredWithdrawalsProvider).value ?? const [];
     final ledger = ref.watch(ledgerProvider);
-    final zakat = ref.watch(zakatProvider);
-    final zakatBase = ref.watch(zakatBaseProvider);
+    final profitWithdrawals = ref.watch(profitWithdrawalsProvider).value ?? 0.0;
 
     // Calculate total profit
     final totalProfit = sales.fold<double>(0.0, (sum, sale) {
@@ -190,12 +188,6 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       });
       return sum + saleProfit;
     });
-
-    // Calculate total capital
-    final totalCapital = inventoryAsync.maybeWhen(
-      data: (products) => products.fold<double>(0.0, (sum, product) => sum + (product.purchasePrice * product.quantity)),
-      orElse: () => 0.0,
-    );
 
     return Scaffold(
       drawer: const AppNavigationDrawer(),
@@ -346,19 +338,15 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                       color: const Color(0xFF8E24AA),
                     ),
                   ],
+                  // رأس المال والزكاة انتقلا إلى قسم «رأس المال» المستقل.
+                  // هنا سحب الأرباح: ما أخذه صاحب المحل عند إغلاق الصندوق،
+                  // وهو ليس مصروفاً ولا يُنقص الفائدة بعد المصاريف.
                   center: StatCardData(
-                    title: 'راس المال',
-                    value: totalCapital,
-                    icon: Icons.inventory,
-                    color: const Color(0xFFA2829F),
+                    title: 'سحب الأرباح',
+                    value: profitWithdrawals,
+                    icon: Icons.savings,
+                    color: const Color(0xFF00897B),
                   ),
-                  centerBack: StatCardData(
-                    title: 'الزكاة',
-                    value: zakat,
-                    icon: Icons.volunteer_activism,
-                    color: const Color(0xFF2E7D32),
-                  ),
-                  centerBackHint: 'الوعاء ${zakatBase.toStringAsFixed(0)} × 2.5٪',
                 ),
               ),
             ),
@@ -655,7 +643,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       if (withdraw > 0) {
         await ref.read(cashboxRepositoryProvider).addTransaction(CashTransaction(
               id: const Uuid().v4(),
-              type: 'Withdrawal',
+              // نوع مستقل: سحب الأرباح ليس مصروفاً على المحل.
+              type: kProfitWithdrawalType,
               amount: withdraw,
               note: 'إغلاق الصندوق — سحب الأرباح',
               timestamp: now,
@@ -665,16 +654,18 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 
       await ref.read(settingsRepositoryProvider).closeDay(now);
 
-      // التقارير تبدأ من لحظة الإغلاق.
-      ref.read(reportStartDateProvider.notifier).setDate(now);
-      ref.read(reportEndDateProvider.notifier)
-          .setDate(DateTime(now.year, now.month, now.day, 23, 59, 59));
+      // اليوم أُغلق: التقارير تنتقل إلى اليوم التالي مباشرة، فتظهر
+      // كل الأرقام صفراً ويبدأ الحساب من جديد.
+      final tomorrow = DateTime(now.year, now.month, now.day + 1);
+      ref.read(reportStartDateProvider.notifier).setDate(tomorrow);
+      ref.read(reportEndDateProvider.notifier).setDate(
+          DateTime(tomorrow.year, tomorrow.month, tomorrow.day, 23, 59, 59));
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(withdraw > 0
-              ? 'أُغلق الصندوق وسُحب ${withdraw.toStringAsFixed(2)} د.ج — بدأ يوم جديد ✓'
-              : 'أُغلق الصندوق — بدأ يوم جديد ✓'),
+              ? 'أُغلق الصندوق وسُحب ${withdraw.toStringAsFixed(2)} د.ج — التقارير الآن على يوم الغد ✓'
+              : 'أُغلق الصندوق — التقارير الآن على يوم الغد ✓'),
           backgroundColor: Colors.green,
         ));
       }

@@ -92,9 +92,17 @@ final filteredSoldCapitalProvider = Provider<double>((ref) {
   });
 });
 
+/// نوع الحركة المخصّص لسحب الأرباح عند إغلاق الصندوق.
+///
+/// مفصول عن باقي السحوبات عمداً: سحب الأرباح ليس مصروفاً على المحل، بل
+/// أخذ صاحب المحل ربحه. خلطه بالمصاريف كان يُنقص «الفائدة بعد المصاريف»
+/// مرّتين — مرّة كربح مسحوب ومرّة كأنه مصروف.
+const String kProfitWithdrawalType = 'ProfitWithdrawal';
+
 /// كل المصاريف والسحوبات من صندوق النقود داخل الفترة.
 ///
-/// يشمل كل ما خرج من الصندوق: مصاريف، سحوبات، رواتب، إغلاق الصندوق.
+/// يشمل المصاريف والسحوبات والرواتب — ولا يشمل سحب الأرباح عند إغلاق
+/// الصندوق، فذاك له حسابه المستقل.
 final filteredExpensesProvider = StreamProvider<double>((ref) {
   final storeId = ref.watch(storeIdProvider);
   if (storeId == null || storeId.isEmpty) return Stream.value(0.0);
@@ -114,6 +122,50 @@ final filteredExpensesProvider = StreamProvider<double>((ref) {
       final type = data['type'] as String? ?? '';
       // كل ما ليس دخلاً يُعتبر خروجاً من الصندوق.
       if (type == 'Income' || type == 'Initial') continue;
+      // سحب الأرباح ليس مصروفاً — يُحسب وحده.
+      if (isProfitWithdrawal(type, data['note'])) continue;
+
+      final rawDate = data['timestamp'];
+      final date = rawDate is String ? DateTime.tryParse(rawDate) : null;
+      if (date == null) continue;
+      if (date.isBefore(start) || date.isAfter(end)) continue;
+
+      total += (data['amount'] ?? 0).toDouble();
+    }
+    return total;
+  });
+});
+
+/// هل هذه الحركة سحب أرباح؟
+///
+/// نتعرّف عليها بالنوع الجديد، وأيضاً بالملاحظة للحركات القديمة التي
+/// سُجّلت قبل فصل النوع، حتى لا تبقى محسوبة ضمن المصاريف.
+bool isProfitWithdrawal(String type, Object? note) {
+  if (type == kProfitWithdrawalType) return true;
+  final text = (note as String?) ?? '';
+  return text.contains('إغلاق الصندوق') || text.contains('سحب أرباح');
+}
+
+/// سحب الأرباح داخل الفترة — منفصل تماماً عن المصاريف.
+final profitWithdrawalsProvider = StreamProvider<double>((ref) {
+  final storeId = ref.watch(storeIdProvider);
+  if (storeId == null || storeId.isEmpty) return Stream.value(0.0);
+
+  final start = ref.watch(reportStartDateProvider);
+  final end = ref.watch(reportEndDateProvider);
+
+  return FirebaseFirestore.instance
+      .collection('stores')
+      .doc(storeId)
+      .collection('cashbox_transactions')
+      .snapshots()
+      .map((snapshot) {
+    double total = 0;
+    for (final doc in snapshot.docs) {
+      final data = doc.data();
+      final type = data['type'] as String? ?? '';
+      if (type == 'Income' || type == 'Initial') continue;
+      if (!isProfitWithdrawal(type, data['note'])) continue;
 
       final rawDate = data['timestamp'];
       final date = rawDate is String ? DateTime.tryParse(rawDate) : null;
@@ -225,11 +277,30 @@ final receivablesProvider = Provider<double>((ref) {
   return accounts.fold<double>(0.0, (sum, a) => sum + a.remainingAmount);
 });
 
-/// وعاء الزكاة = قيمة الملابس بسعر البيع + نقود الصندوق + ديون الزبائن.
+/// قيمة المخزون الخاص بسعر البيع — يدخل في الزكاة وإن خرج من رأس المال.
+///
+/// المخزون الخاص مستثنى من رأس المال لأنه بضاعة موضوعة جانباً، لكنه ملك
+/// صاحب المحل ومال زكوي، فلا يجوز إسقاطه من الوعاء.
+final specialStockRetailValueProvider = Provider<double>((ref) {
+  final products = ref.watch(specialStockProvider).value ?? const [];
+  return products.fold<double>(
+      0.0, (sum, p) => sum + (p.sellPrice * p.quantity));
+});
+
+/// وعاء الزكاة = المخزون العادي + المخزون الخاص (بسعر البيع)
+///                + نقود الصندوق + كريديات الزبائن.
 final zakatBaseProvider = Provider<double>((ref) {
   return ref.watch(inventoryRetailValueProvider) +
+      ref.watch(specialStockRetailValueProvider) +
       ref.watch(cashboxBalanceProvider) +
       ref.watch(receivablesProvider);
+});
+
+/// رأس المال في المخزون العادي (بسعر الشراء).
+final normalStockCapitalProvider = Provider<double>((ref) {
+  final products = ref.watch(inventoryProvider).value ?? const [];
+  return products.fold<double>(
+      0.0, (sum, p) => sum + (p.purchasePrice * p.quantity));
 });
 
 /// مقدار الزكاة = الوعاء × 2.5٪.

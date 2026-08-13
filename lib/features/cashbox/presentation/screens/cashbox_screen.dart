@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../providers/cashbox_provider.dart';
+import '../../../reports/presentation/providers/reports_provider.dart'
+    show kProfitWithdrawalType;
 import '../../data/cashbox_repository.dart';
 import '../../domain/models/cash_transaction_model.dart';
 import '../../../../shared/widgets/app_navigation_drawer.dart';
@@ -529,7 +531,8 @@ class _CloseCashboxDialogState extends ConsumerState<_CloseCashboxDialog> {
             if (_withdrawnAmount > 0) {
               final tx = CashTransaction(
                 id: const Uuid().v4(),
-                type: 'Withdrawal',
+                // سحب أرباح لا مصروف — لا يُنقص الفائدة بعد المصاريف.
+                type: kProfitWithdrawalType,
                 amount: _withdrawnAmount,
                 note: 'سحب أرباح / إغلاق الصندوق',
                 timestamp: DateTime.now(),

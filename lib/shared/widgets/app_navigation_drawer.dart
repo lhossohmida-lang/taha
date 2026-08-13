@@ -143,6 +143,16 @@ class AppNavigationDrawer extends ConsumerWidget {
                   ),
                 if (isAdmin)
                   _DrawerItem(
+                    icon: Icons.account_balance,
+                    title: 'رأس المال',
+                    isSelected: location.startsWith('/capital'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      context.go('/capital');
+                    },
+                  ),
+                if (isAdmin)
+                  _DrawerItem(
                     icon: Icons.receipt_long,
                     title: 'المصروف',
                     isSelected: location.startsWith('/expenses'),

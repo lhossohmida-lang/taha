@@ -5,12 +5,31 @@ import '../providers/credit_provider.dart';
 import '../../data/credit_repository.dart';
 import '../../domain/models/credit_account_model.dart';
 import '../../../../shared/widgets/app_navigation_drawer.dart';
+import '../../../../shared/widgets/section_search_field.dart';
 
-class CreditAccountsScreen extends ConsumerWidget {
+class CreditAccountsScreen extends ConsumerStatefulWidget {
   const CreditAccountsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CreditAccountsScreen> createState() =>
+      _CreditAccountsScreenState();
+}
+
+class _CreditAccountsScreenState extends ConsumerState<CreditAccountsScreen> {
+  String _query = '';
+
+  List<CreditAccount> _filter(List<CreditAccount> accounts) {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return accounts;
+    return accounts
+        .where((a) =>
+            a.customerName.toLowerCase().contains(q) ||
+            a.phoneNumber.toLowerCase().contains(q))
+        .toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final accountsAsync = ref.watch(creditAccountsProvider);
 
     return Scaffold(
@@ -19,11 +38,24 @@ class CreditAccountsScreen extends ConsumerWidget {
         title: const Text('حسابات الكريدي (الآجلة)'),
       ),
       body: accountsAsync.when(
-        data: (accounts) {
-          if (accounts.isEmpty) {
+        data: (all) {
+          if (all.isEmpty) {
             return const Center(child: Text('لا توجد حسابات آجلة'));
           }
-          return ListView.builder(
+          final accounts = _filter(all);
+          return Column(children: [
+            SectionSearchField(
+              hint: 'ابحث باسم الزبونة أو الهاتف...',
+              resultCount: accounts.length,
+              onChanged: (v) => setState(() => _query = v),
+            ),
+            if (accounts.isEmpty)
+              const Expanded(
+                  child: Center(
+                      child: Text('لا يوجد حساب مطابق للبحث',
+                          style: TextStyle(color: Colors.grey))))
+            else
+            Expanded(child: ListView.builder(
             itemCount: accounts.length,
             itemBuilder: (context, index) {
               final account = accounts[index];
@@ -42,7 +74,8 @@ class CreditAccountsScreen extends ConsumerWidget {
                 },
               );
             },
-          );
+          )),
+          ]);
         },
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, st) => Center(child: Text('خطأ: \$e')),

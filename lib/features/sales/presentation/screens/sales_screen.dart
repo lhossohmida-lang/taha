@@ -14,6 +14,7 @@ import '../../data/sales_repository.dart';
 import '../../data/held_cart_repository.dart';
 import '../../../../shared/widgets/barcode_scanner_dialog.dart' as c_dialog;
 import '../../../../shared/widgets/glass_container.dart';
+import '../../../../shared/widgets/section_search_field.dart';
 import '../../../../shared/widgets/app_navigation_drawer.dart';
 import '../../../../shared/utils/receipt_service.dart';
 import '../../../settings/data/settings_repository.dart';
@@ -52,14 +53,6 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
 
   /// تركيز مخصّص لالتقاط اختصارات لوحة المفاتيح على مستوى الشاشة.
   final FocusNode _shortcutFocus = FocusNode(skipTraversal: true);
-
-  /// يلتقط Enter و Space حين يكون التركيز خارج حقل البحث (الهاتف عادةً).
-  void _handleShortcut(KeyEvent event) {
-    if (event is! KeyDownEvent) return;
-    // حقل البحث له معالجته الخاصة في [_searchFieldKey] فلا نُكرّرها.
-    if (_focusNode.hasFocus) return;
-    _runShortcut(event.logicalKey);
-  }
 
   /// معالج مفاتيح حقل البحث نفسه.
   ///
@@ -120,11 +113,9 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (_isDesktop) {
-        _focusNode.requestFocus();
-      } else {
-        _shortcutFocus.requestFocus();
-      }
+      // التركيز في حقل الباركود على الحاسوب ليعمل القارئ السلكي؛ ومهما
+      // كان التركيز فإن Focus الجدّ يلتقط الاختصارات.
+      _focusNode.requestFocus();
     });
   }
 
@@ -353,11 +344,24 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
 
   /// عرض السلال المعلّقة واستعادة إحداها.
   Future<void> _showHeldCarts() async {
+    String query = '';
     await showDialog(
       context: context,
-      builder: (ctx) => Consumer(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => Consumer(
         builder: (ctx, ref2, _) {
-          final carts = ref2.watch(heldCartsProvider).value ?? const <HeldCart>[];
+          final all = ref2.watch(heldCartsProvider).value ?? const <HeldCart>[];
+          // البحث بالاسم أو الملاحظة أو اسم منتج داخل السلة.
+          final q = query.trim().toLowerCase();
+          final carts = q.isEmpty
+              ? all
+              : all
+                  .where((c) =>
+                      c.customerName.toLowerCase().contains(q) ||
+                      c.note.toLowerCase().contains(q) ||
+                      c.items.any(
+                          (i) => i.product.name.toLowerCase().contains(q)))
+                  .toList();
           return AlertDialog(
             title: Row(
               children: [
@@ -368,15 +372,31 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
             ),
             content: SizedBox(
               width: 420,
-              child: carts.isEmpty
-                  ? const Padding(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (all.isNotEmpty)
+                    SectionSearchField(
+                      hint: 'ابحث بالاسم أو الملاحظة أو المنتج...',
+                      onChanged: (v) => setDlg(() => query = v),
+                    ),
+                  if (all.isEmpty)
+                    const Padding(
                       padding: EdgeInsets.symmetric(vertical: 30),
                       child: Text('لا توجد سلال معلّقة',
                           style: TextStyle(color: Colors.grey),
                           textAlign: TextAlign.center),
                     )
-                  : ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 380),
+                  else if (carts.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 30),
+                      child: Text('لا توجد سلة مطابقة للبحث',
+                          style: TextStyle(color: Colors.grey),
+                          textAlign: TextAlign.center),
+                    )
+                  else
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 340),
                       child: ListView.separated(
                         shrinkWrap: true,
                         itemCount: carts.length,
@@ -420,12 +440,15 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                         },
                       ),
                     ),
+                ],
+              ),
             ),
             actions: [
               TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق')),
             ],
           );
         },
+        ),
       ),
     );
   }
@@ -582,13 +605,28 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     final subtotal = ref.watch(cartProvider.notifier).totalAmount;
     final isMobile = MediaQuery.sizeOf(context).width < 768;
 
-    return KeyboardListener(
+    // اختصارات لوحة المفاتيح للبائع السريع:
+    //   Enter  → بيع نقدي فوري بلا اسم زبون وبلا طباعة
+    //   Space  → بيع نقدي فوري مع الطباعة
+    //
+    // Focus جدّ للشاشة كلّها: أي مفتاح لم يستهلكه العنصر المركَّز يصعد
+    // إليه. هكذا يعمل الاختصار أينما كان التركيز — في حقل البحث، أو على
+    // زر، أو حتى إن لم يلمس البائع الفأرة إطلاقاً.
+    return Focus(
       focusNode: _shortcutFocus,
-      // اختصارات لوحة المفاتيح للبائع السريع:
-      //   Enter  → بيع نقدي فوري بلا اسم زبون وبلا طباعة
-      //   Space  → بيع نقدي فوري مع الطباعة
-      // لا تعمل أثناء الكتابة في حقل البحث حتى لا تُفسد الإدخال.
-      onKeyEvent: _handleShortcut,
+      skipTraversal: true,
+      canRequestFocus: false,
+      onKeyEvent: (node, event) {
+        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        // حقل البحث فيه كتابة ⇒ المفتاح له، لا للبيع.
+        if (_focusNode.hasFocus &&
+            _barcodeController.text.trim().isNotEmpty) {
+          return KeyEventResult.ignored;
+        }
+        return _runShortcut(event.logicalKey)
+            ? KeyEventResult.handled
+            : KeyEventResult.ignored;
+      },
       child: Scaffold(
       extendBodyBehindAppBar: true,
       drawer: const AppNavigationDrawer(),

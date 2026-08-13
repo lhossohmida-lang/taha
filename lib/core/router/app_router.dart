@@ -11,6 +11,7 @@ import '../../features/sales/presentation/screens/sales_screen.dart';
 import '../../features/cashbox/presentation/screens/cashbox_screen.dart';
 import '../../features/credit/presentation/screens/credit_accounts_screen.dart';
 import '../../features/reports/presentation/screens/reports_screen.dart';
+import '../../features/reports/presentation/screens/capital_screen.dart';
 import '../../features/reservations/presentation/screens/reservations_screen.dart';
 import '../../features/auth/presentation/screens/login_screen.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
@@ -115,6 +116,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/inventory/add',
         builder: (context, state) => const AddProductScreen(),
+      ),
+      GoRoute(
+        path: '/capital',
+        builder: (context, state) =>
+            const PinGate(sectionName: 'رأس المال', child: CapitalScreen()),
       ),
       GoRoute(
         path: '/inventory/special',

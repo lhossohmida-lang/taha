@@ -197,7 +197,7 @@ class _StatCardState extends State<_StatCard> {
   }
 }
 
-/// الدائرة الوسطى — وجهان: رأس المال والزكاة، تنقلب بالضغط.
+/// الدائرة الوسطى. تدعم وجهاً خلفياً اختيارياً يظهر بالضغط.
 class _CenterCircle extends StatefulWidget {
   final StatCardData front;
   final StatCardData? back;

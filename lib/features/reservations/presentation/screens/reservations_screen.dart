@@ -3,12 +3,32 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/reservation_provider.dart';
 import '../../data/reservation_repository.dart';
 import '../../../../shared/widgets/app_navigation_drawer.dart';
+import '../../../../shared/widgets/section_search_field.dart';
+import '../../domain/models/reservation_model.dart';
 
-class ReservationsScreen extends ConsumerWidget {
+class ReservationsScreen extends ConsumerStatefulWidget {
   const ReservationsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ReservationsScreen> createState() => _ReservationsScreenState();
+}
+
+class _ReservationsScreenState extends ConsumerState<ReservationsScreen> {
+  String _query = '';
+
+  /// البحث بالاسم أو الهاتف أو اسم منتج محجوز.
+  List<Reservation> _filter(List<Reservation> list) {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return list;
+    return list.where((r) {
+      if (r.customerName.toLowerCase().contains(q)) return true;
+      if (r.phoneNumber.toLowerCase().contains(q)) return true;
+      return r.items.any((i) => i.product.name.toLowerCase().contains(q));
+    }).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final reservationsAsync = ref.watch(reservationsProvider);
 
     return Scaffold(
@@ -17,11 +37,24 @@ class ReservationsScreen extends ConsumerWidget {
       ),
       drawer: const AppNavigationDrawer(),
       body: reservationsAsync.when(
-        data: (reservations) {
-          if (reservations.isEmpty) {
+        data: (all) {
+          if (all.isEmpty) {
             return const Center(child: Text('لا يوجد فارسمون مسجل'));
           }
-          return ListView.builder(
+          final reservations = _filter(all);
+          return Column(children: [
+            SectionSearchField(
+              hint: 'ابحث بالاسم أو الهاتف أو المنتج...',
+              resultCount: reservations.length,
+              onChanged: (v) => setState(() => _query = v),
+            ),
+            if (reservations.isEmpty)
+              const Expanded(
+                  child: Center(
+                      child: Text('لا يوجد حجز مطابق للبحث',
+                          style: TextStyle(color: Colors.grey))))
+            else
+            Expanded(child: ListView.builder(
             itemCount: reservations.length,
             itemBuilder: (context, index) {
               final res = reservations[index];
@@ -93,7 +126,8 @@ class ReservationsScreen extends ConsumerWidget {
                 ),
               );
             },
-          );
+          )),
+          ]);
         },
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, st) => Center(child: Text('خطأ: $e')),
