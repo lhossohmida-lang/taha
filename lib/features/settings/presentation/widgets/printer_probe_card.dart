@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../inventory/utils/print_helper.dart';
 import '../../../../shared/utils/print_service.dart';
 import '../../../../shared/utils/printer_diagnostics.dart';
 import '../../data/settings_repository.dart';
@@ -117,6 +118,7 @@ class _PrinterProbeCardState extends ConsumerState<PrinterProbeCard> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _barcodeReadability(settings),
         if (usingReceiptPrinter)
           Container(
             width: double.infinity,
@@ -204,6 +206,94 @@ class _PrinterProbeCardState extends ConsumerState<PrinterProbeCard> {
           ],
         ],
       ],
+    );
+  }
+
+  /// هل يخرج الباركود سميكاً كفاية ليقرأه الهاتف؟
+  ///
+  /// الوحدة (أرفع خط) تُقاس بنقاط الطابعة. نقطتان = يُقرأ من قرب فقط،
+  /// ثلاث نقاط فأكثر = يُقرأ من بعيد وبإضاءة ضعيفة. أقل من نقطتين لا
+  /// يُقرأ إطلاقاً. الطول الفردي للرقم أسوأ لأن Code128 يبدّل المجموعة.
+  Widget _barcodeReadability(PrintSettings settings) {
+    // نقيس على رقم من 8 ورقم من 13 لنُظهر الفرق بينهما.
+    Widget row(String label, String sample) {
+      final modules = PrintHelper.moduleCount(sample);
+      final dotMm = 25.4 / settings.ticketDpi;
+      final dots = modules == 0
+          ? 0.0
+          : settings.ticketWidthMm / ((modules + 20) * dotMm);
+      final k = dots.floor();
+
+      final Color color;
+      final String verdict;
+      if (k >= 3) {
+        color = Colors.green;
+        verdict = 'ممتاز — يُقرأ من بعيد';
+      } else if (k == 2) {
+        color = Colors.orange;
+        verdict = 'مقبول — قرّب الهاتف من الملصق';
+      } else {
+        color = Colors.red;
+        verdict = 'لا يُقرأ — صغّر الرقم أو وسّع الملصق';
+      }
+
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
+          children: [
+            SizedBox(
+                width: 118,
+                child: Text(label,
+                    style: const TextStyle(fontSize: 11, color: Colors.grey))),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.12),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text('$k نقطة/خط',
+                  style: TextStyle(
+                      fontSize: 11, fontWeight: FontWeight.bold, color: color)),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(verdict,
+                  style: TextStyle(fontSize: 11, color: color),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.grey.withOpacity(0.06),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'وضوح الباركود على ملصق ${settings.ticketWidthMm.toStringAsFixed(0)} مم '
+            'بدقّة ${settings.ticketDpi.toStringAsFixed(0)} نقطة/بوصة:',
+            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 6),
+          row('باركود 8 أرقام', '61301234'),
+          row('باركود 13 رقماً', '6130123456789'),
+          const SizedBox(height: 4),
+          const Text(
+            'الأرقام القصيرة تُنتج خطوطاً أسمك فتُقرأ أسرع وأبعد. المنتجات '
+            'الجديدة صار باركودها 8 أرقام تلقائياً.',
+            style: TextStyle(fontSize: 10, color: Colors.grey),
+          ),
+        ],
+      ),
     );
   }
 

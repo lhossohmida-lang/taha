@@ -225,6 +225,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             _numRow([
               _num('الخطوة بين ملصقين (مم)', settings.ticketPitchMm,
                   (v) => _update((s) => s.copyWith(ticketPitchMm: v)), min: 0, max: 200),
+              _num('دقّة الطابعة (نقطة/بوصة)', settings.ticketDpi,
+                  (v) => _update((s) => s.copyWith(ticketDpi: v)), min: 100, max: 600),
               _num('هامش داخلي (مم)', settings.ticketMarginMm,
                   (v) => _update((s) => s.copyWith(ticketMarginMm: v)), min: 0, max: 5),
             ]),

@@ -136,7 +136,9 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
   /// يبحث بالباركود أولاً، وإن لم يجد يبحث بالاسم داخل المخزون المحمّل.
   /// هكذا تعمل خانة البحث مع المنتجات التي لا نعرف باركودها.
   Future<void> _processBarcode(String query) async {
-    final text = query.trim();
+    // بعض الماسحات تُلحق سطراً جديداً أو محارف غير مطبوعة بالباركود،
+    // وهي تُفشل المطابقة التامة بلا سبب ظاهر.
+    final text = query.replaceAll(RegExp(r'\s'), '');
     if (text.isEmpty) return;
 
     Product? product;
@@ -174,9 +176,13 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
       _barcodeController.clear();
       setState(() => _searchQuery = '');
     } else if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('المنتج غير موجود')),
-      );
+      // نعرض ما قُرئ فعلاً: إن كان الرقم غير رقم الملصق فالمشكلة في
+      // قراءة الباركود لا في المخزون، وهذا يوفّر تخميناً طويلاً.
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('لا يوجد منتج بالباركود «$text»'),
+        backgroundColor: Colors.orange,
+        duration: const Duration(seconds: 4),
+      ));
     }
 
     _refocusBarcodeField();

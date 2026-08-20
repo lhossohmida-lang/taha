@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../../shared/widgets/barcode_scanner_dialog.dart' as c_dialog;
 import '../../data/product_repository.dart';
+import '../providers/inventory_provider.dart';
 import '../../domain/models/product_model.dart';
 import '../../domain/product_categories.dart';
 import '../../domain/product_options.dart';
@@ -182,6 +183,28 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
     }
   }
 
+  /// يولّد باركوداً قصيراً غير مستعمل.
+  ///
+  /// ثمانية أرقام لا ثلاثة عشر عمداً: على طابعة 203 نقطة/بوصة يكون عرض
+  /// الوحدة في رمز من 8 أرقام ثلاث نقاط بدل نقطتين، فتصير الخطوط أسمك
+  /// ويقرأها الهاتف من مسافة أبعد وبإضاءة أضعف. الأرقام الطويلة تُنتج
+  /// خطوطاً رفيعة تُقرأ بصعوبة أو لا تُقرأ إطلاقاً.
+  void _generateBarcode() {
+    final rng = Random();
+    final taken = (ref.read(inventoryProvider).value ?? const <Product>[])
+        .map((p) => p.barcode)
+        .toSet();
+
+    String code;
+    var tries = 0;
+    do {
+      code = List.generate(8, (_) => rng.nextInt(10)).join();
+      tries++;
+    } while (taken.contains(code) && tries < 50);
+
+    setState(() => _barcodeController.text = code);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -260,11 +283,7 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
                   IconButton(
                     icon: const Icon(Icons.casino, color: Colors.purple),
                     tooltip: 'توليد باركود تلقائي',
-                    onPressed: () {
-                      final rng = Random();
-                      final code = List.generate(13, (_) => rng.nextInt(10)).join();
-                      setState(() => _barcodeController.text = code);
-                    },
+                    onPressed: _generateBarcode,
                   ),
                 ],
               ),

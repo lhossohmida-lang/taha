@@ -10,6 +10,63 @@ import '../../settings/domain/models/print_settings.dart';
 import '../domain/models/product_model.dart';
 
 class PrintHelper {
+  /// عدد وحدات (modules) رمز Code128 لهذه البيانات.
+  ///
+  /// الوحدة هي أرفع خط في الباركود. عددها يحدّد العرض المطلوب: الأرقام
+  /// ذات الطول الفردي أعرض لأن Code128 يبدّل المجموعة للرقم الأخير.
+  static int moduleCount(String data) {
+    // مكتبة الباركود لا تُصدّر Barcode1D، فنستنتج عدد الوحدات من الرسم:
+    // نرسم الرمز بعرض 1، فيصير أرفع خط = 1 ÷ عدد الوحدات.
+    final elements = bc.Barcode.code128()
+        .make(data, width: 1, height: 1, drawText: false)
+        .whereType<bc.BarcodeBar>()
+        .where((e) => e.width > 0);
+    if (elements.isEmpty) return 0;
+    final min = elements.map((e) => e.width).reduce((a, b) => a < b ? a : b);
+    if (min <= 0) return 0;
+    return (1 / min).round();
+  }
+
+  /// عرض الباركود مقرّباً إلى عدد صحيح من نقاط الطابعة، بالنقاط (pt).
+  ///
+  /// هذا جوهر قراءة الباركود على طابعة 203 نقطة/بوصة: إن كان عرض الوحدة
+  /// كسراً من النقطة (2.1 نقطة مثلاً) يقرّب المحرّك بعض الخطوط إلى 2 وبعضها
+  /// إلى 3، فتتفاوت السماكات ويعجز الماسح عن القراءة. بتثبيت الوحدة على
+  /// عدد صحيح من النقاط تخرج كل الخطوط متساوية تماماً.
+  ///
+  /// يترك أيضاً منطقة صامتة (quiet zone) لا تقلّ عن 10 وحدات كل جانب كما
+  /// يشترط معيار Code128 — بدونها لا يُقرأ الرمز مهما كان واضحاً.
+  static double snappedBarcodeWidthPt({
+    required String data,
+    required double labelWidthMm,
+    required double dpi,
+  }) {
+    final modules = moduleCount(data);
+    if (modules <= 0) return mmToPt(labelWidthMm);
+
+    final dotMm = 25.4 / dpi;
+    // (الوحدات + 20 للمنطقة الصامتة) × الوحدة ≤ عرض الملصق
+    final maxDotsPerModule = labelWidthMm / ((modules + 20) * dotMm);
+
+    // نقطة واحدة لكل وحدة هو الحدّ الأدنى المطلق؛ أقل منه لا يُطبع أصلاً.
+    final k = maxDotsPerModule.floor().clamp(1, 20);
+    return mmToPt(modules * k * dotMm);
+  }
+
+  /// هل يخرج هذا الباركود مقروءاً على هذا الملصق؟
+  ///
+  /// أقل من نقطتين لكل وحدة = خطوط ملتصقة لا تُقرأ.
+  static bool isReadable({
+    required String data,
+    required double labelWidthMm,
+    required double dpi,
+  }) {
+    final modules = moduleCount(data);
+    if (modules <= 0) return false;
+    final dotMm = 25.4 / dpi;
+    return labelWidthMm / ((modules + 20) * dotMm) >= 2.0;
+  }
+
   /// مقاس الملصق الفعلي كما هو مضبوط في الإعدادات.
   ///
   /// الهوامش صفر هنا عمداً: نتحكّم في الحواف داخلياً عبر Padding مع الإزاحة،
@@ -39,6 +96,13 @@ class PrintHelper {
     final margin = mmToPt(settings.ticketMarginMm);
     // المحتوى محصور في ارتفاع الملصق، وما زاد من الخطوة يبقى فراغ الفجوة.
     final labelHeight = mmToPt(settings.ticketHeightMm);
+
+    // عرض الباركود يُحسب مرّة واحدة قبل البناء.
+    final barcodeWidth = snappedBarcodeWidthPt(
+      data: product.barcode,
+      labelWidthMm: settings.ticketWidthMm,
+      dpi: settings.ticketDpi,
+    );
 
     pw.Widget buildContent() {
       return pw.Stack(
@@ -94,13 +158,20 @@ class PrintHelper {
 
                 pw.SizedBox(height: 1),
 
-                // الباركود يأخذ المساحة المتبقّية فلا يتجاوز المحتوى الملصق أبداً
+                // الباركود بعرض مقرّب إلى نقاط الطابعة، وما تبقّى حوله
+                // منطقة صامتة. لا نمدّه ليملأ العرض: المدّ يجعل الوحدة
+                // كسراً من النقطة فتتفاوت سماكة الخطوط ولا يُقرأ الرمز.
                 pw.Expanded(
-                  child: pw.BarcodeWidget(
-                    barcode: bc.Barcode.code128(),
-                    data: product.barcode,
-                    drawText: false,
-                    margin: pw.EdgeInsets.zero,
+                  child: pw.Center(
+                    child: pw.SizedBox(
+                      width: barcodeWidth,
+                      child: pw.BarcodeWidget(
+                        barcode: bc.Barcode.code128(),
+                        data: product.barcode,
+                        drawText: false,
+                        margin: pw.EdgeInsets.zero,
+                      ),
+                    ),
                   ),
                 ),
 

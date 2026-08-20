@@ -52,6 +52,12 @@ class PrintSettings {
   /// ملصقين. صفر = استعمل ارتفاع الملصق نفسه.
   final double ticketPitchMm;
 
+  /// دقّة طابعة الملصقات (نقطة/بوصة). طابعات الملصقات الحرارية 203 غالباً.
+  ///
+  /// تُستعمل لتقريب عرض وحدة الباركود إلى عدد صحيح من نقاط الطابعة، وهو
+  /// شرط قراءته: الوحدة الكسرية تجعل الخطوط متفاوتة السماكة.
+  final double ticketDpi;
+
   // ── ملصق طلبية المتجر الإلكتروني (ملصق شحن كبير) ──
   final double orderLabelWidthMm;
   final double orderLabelHeightMm;
@@ -83,6 +89,7 @@ class PrintSettings {
     this.ticketOffsetYMm = 0,
     this.ticketShowFrame = false,
     this.ticketPitchMm = 0,
+    this.ticketDpi = 203,
     this.orderLabelWidthMm = 100,
     this.orderLabelHeightMm = 150,
     this.orderLabelMarginMm = 4,
@@ -114,6 +121,7 @@ class PrintSettings {
         'ticketOffsetYMm': ticketOffsetYMm,
         'ticketShowFrame': ticketShowFrame,
         'ticketPitchMm': ticketPitchMm,
+        'ticketDpi': ticketDpi,
         'orderLabelWidthMm': orderLabelWidthMm,
         'orderLabelHeightMm': orderLabelHeightMm,
         'orderLabelMarginMm': orderLabelMarginMm,
@@ -151,6 +159,7 @@ class PrintSettings {
       ticketOffsetYMm: _d(m, 'ticketOffsetYMm', d.ticketOffsetYMm),
       ticketShowFrame: m['ticketShowFrame'] ?? d.ticketShowFrame,
       ticketPitchMm: _d(m, 'ticketPitchMm', d.ticketPitchMm),
+      ticketDpi: _d(m, 'ticketDpi', d.ticketDpi),
       orderLabelWidthMm: _d(m, 'orderLabelWidthMm', d.orderLabelWidthMm),
       orderLabelHeightMm: _d(m, 'orderLabelHeightMm', d.orderLabelHeightMm),
       orderLabelMarginMm: _d(m, 'orderLabelMarginMm', d.orderLabelMarginMm),
@@ -192,6 +201,7 @@ class PrintSettings {
     double? ticketOffsetYMm,
     bool? ticketShowFrame,
     double? ticketPitchMm,
+    double? ticketDpi,
     double? orderLabelWidthMm,
     double? orderLabelHeightMm,
     double? orderLabelMarginMm,
@@ -220,6 +230,7 @@ class PrintSettings {
       ticketOffsetYMm: ticketOffsetYMm ?? this.ticketOffsetYMm,
       ticketShowFrame: ticketShowFrame ?? this.ticketShowFrame,
       ticketPitchMm: ticketPitchMm ?? this.ticketPitchMm,
+      ticketDpi: ticketDpi ?? this.ticketDpi,
       orderLabelWidthMm: orderLabelWidthMm ?? this.orderLabelWidthMm,
       orderLabelHeightMm: orderLabelHeightMm ?? this.orderLabelHeightMm,
       orderLabelMarginMm: orderLabelMarginMm ?? this.orderLabelMarginMm,
