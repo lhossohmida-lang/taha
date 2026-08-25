@@ -97,6 +97,16 @@ class AppNavigationDrawer extends ConsumerWidget {
                       context.go('/inventory/special');
                     },
                   ),
+                if (canSee('/inventory'))
+                  _DrawerItem(
+                    icon: Icons.shopping_bag_outlined,
+                    title: 'المخزون الإلكتروني',
+                    isSelected: location.startsWith('/inventory/online'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      context.go('/inventory/online');
+                    },
+                  ),
                 if (canSee('/orders'))
                   _DrawerItem(
                     icon: Icons.shopping_bag,

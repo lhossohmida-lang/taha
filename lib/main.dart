@@ -11,6 +11,7 @@ import 'core/theme/app_theme.dart';
 import 'features/auth/presentation/providers/auth_provider.dart';
 import 'firebase_options.dart';
 import 'shared/services/print_queue_service.dart';
+import 'shared/widgets/app_lock_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -52,8 +53,29 @@ class _TahaBoutiqueAppState extends ConsumerState<TahaBoutiqueApp> {
   /// المحل الذي شُغّل عليه عامل الطباعة، حتى لا نُعيد تشغيله كل إعادة رسم.
   String? _printWorkerStore;
 
+  /// هل فُتح قفل التطبيق في هذا التشغيل؟ لا يُحفظ عمداً: كل تشغيل يسأل.
+  bool _appUnlocked = false;
+
   @override
   Widget build(BuildContext context) {
+    // قفل التطبيق يسبق كل شيء — قبل الموجّه وقبل أي بيانات.
+    if (!_appUnlocked) {
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.lightTheme,
+        locale: const Locale('ar', 'AE'),
+        supportedLocales: const [Locale('ar', 'AE')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        home: AppLockScreen(
+          onUnlocked: () => setState(() => _appUnlocked = true),
+        ),
+      );
+    }
+
     // الحاسوب هو من يطبع: نشغّل عامل طابور الطباعة بمجرّد معرفة المحل،
     // فيلتقط أوامر الطباعة القادمة من الهاتف ويطبعها على طابعته.
     final storeId = ref.watch(storeIdProvider);

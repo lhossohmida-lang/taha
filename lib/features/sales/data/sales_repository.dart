@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../domain/models/sale_model.dart';
 import '../../auth/presentation/providers/auth_provider.dart';
 import '../../inventory/domain/models/product_model.dart';
+import '../../reports/presentation/providers/reports_provider.dart'
+    show kRefundType;
 import 'package:uuid/uuid.dart';
 
 final salesRepositoryProvider = Provider<SalesRepository>((ref) {
@@ -146,11 +148,17 @@ class SalesRepository {
     await batch.commit();
   }
 
+  /// إرجاع منتج من فاتورة.
+  ///
+  /// [itemIndex] موضع السطر داخل الفاتورة. المطابقة بالمعرّف وحدها لا تكفي:
+  /// السلة صارت تضع كل قطعة في سطر مستقلّ، فقد يتكرّر المنتج نفسه مرّتين
+  /// في الفاتورة، والمطابقة بالمعرّف كانت تُنقص السطرين معاً.
   Future<void> returnProductFromSale({
     required Sale sale,
     required SaleItem returnedItem,
     required int returnQuantity,
     required String currentUserId,
+    int? itemIndex,
   }) async {
     final batch = _firestore.batch();
     final double refundAmount = returnedItem.unitPrice * returnQuantity;
@@ -172,20 +180,38 @@ class SalesRepository {
     // 1. Update the Sale document
     final saleRef = _sales.doc(sale.id);
     
-    final updatedItems = sale.items.map((item) {
-      // Use barcode for comparison if id is empty to ensure legacy items match
-      final isMatch = (item.product.id.isNotEmpty && item.product.id == returnedItem.product.id) ||
-                      (item.product.barcode == returnedItem.product.barcode);
-                      
-      if (isMatch) {
-        return SaleItem(
-          product: item.product,
-          quantity: item.quantity - returnQuantity,
-          unitPrice: item.unitPrice,
-        );
+    // نحدّد السطر المقصود بموضعه إن مُرّر، وإلّا بأول تطابق (بيانات قديمة).
+    var targetIndex = itemIndex ?? -1;
+    if (targetIndex < 0 || targetIndex >= sale.items.length) {
+      targetIndex = sale.items.indexWhere((item) =>
+          (item.product.id.isNotEmpty &&
+              item.product.id == returnedItem.product.id) ||
+          (item.product.barcode.isNotEmpty &&
+              item.product.barcode == returnedItem.product.barcode));
+    }
+    if (targetIndex < 0) {
+      throw Exception('لم يُعثر على المنتج داخل الفاتورة');
+    }
+    if (returnQuantity > sale.items[targetIndex].quantity) {
+      throw Exception('الكمية المُرجعة أكبر من المباعة');
+    }
+
+    final updatedItems = <SaleItem>[];
+    for (int i = 0; i < sale.items.length; i++) {
+      final item = sale.items[i];
+      if (i != targetIndex) {
+        updatedItems.add(item);
+        continue;
       }
-      return item;
-    }).where((item) => item.quantity > 0).toList();
+      final remaining = item.quantity - returnQuantity;
+      if (remaining > 0) {
+        updatedItems.add(SaleItem(
+          product: item.product,
+          quantity: remaining,
+          unitPrice: item.unitPrice,
+        ));
+      }
+    }
 
     if (updatedItems.isEmpty) {
       batch.delete(saleRef);
@@ -202,15 +228,25 @@ class SalesRepository {
       'quantity': FieldValue.increment(returnQuantity),
     });
 
-    // 3. Handle cashbox (always deduct from cashbox regardless of payment method)
-    final cashTxRef = _cashbox.doc(const Uuid().v4());
-    batch.set(cashTxRef, {
-      'type': 'Expense',
-      'amount': refundAmount,
-      'note': 'إرجاع منتج من فاتورة ${sale.id.substring(0, 8).toUpperCase()}',
-      'timestamp': DateTime.now().toIso8601String(),
-      'userId': currentUserId,
-    });
+    // 3. النقود تخرج من الصندوق فقط إن كانت دخلت إليه أصلاً.
+    //
+    // البيع النقدي سجّل دخلاً، فالإرجاع يُخرج المبلغ. أمّا الكريدي
+    // والفارسمون فلم يدخل منهما نقد إلى الصندوق، فإخراج نقد عند إرجاعهما
+    // يُنقص الرصيد بمال لم يُقبض أصلاً.
+    //
+    // والنوع Refund لا Expense: الإرجاع إلغاء بيع لا مصروف على المحل،
+    // والفاتورة نفسها نقصت أعلاه فنقصت المبيعات والفائدة تلقائياً.
+    if (sale.paymentMethod == 'نقدًا') {
+      final cashTxRef = _cashbox.doc(const Uuid().v4());
+      batch.set(cashTxRef, {
+        'type': kRefundType,
+        'amount': refundAmount,
+        'note': 'إرجاع منتج من فاتورة ${sale.id.substring(0, 8).toUpperCase()}',
+        'timestamp': DateTime.now().toIso8601String(),
+        'userId': currentUserId,
+        'saleId': sale.id,
+      });
+    }
 
     await batch.commit();
   }
@@ -227,6 +263,7 @@ class SalesRepository {
     required int quantity,
     double? newUnitPrice,
     required String currentUserId,
+    int? itemIndex,
   }) async {
     if (quantity <= 0 || quantity > oldItem.quantity) {
       throw Exception('كمية الاستبدال غير صحيحة');
@@ -245,23 +282,33 @@ class SalesRepository {
     final newValue = unitPrice * quantity;
     final difference = newValue - oldValue;
 
-    // بناء قائمة العناصر الجديدة: ننقص الكمية المستبدلة من القديم ونضيف الجديد.
-    final items = <SaleItem>[];
-    for (final item in sale.items) {
-      final isMatch = (item.product.id.isNotEmpty &&
+    // بناء قائمة العناصر الجديدة: ننقص الكمية المستبدلة من السطر المقصود
+    // بموضعه (المنتج قد يتكرّر في الفاتورة بأسطر مستقلّة) ونضيف الجديد.
+    var targetIndex = itemIndex ?? -1;
+    if (targetIndex < 0 || targetIndex >= sale.items.length) {
+      targetIndex = sale.items.indexWhere((item) =>
+          (item.product.id.isNotEmpty &&
               item.product.id == oldItem.product.id) ||
           (item.product.barcode.isNotEmpty &&
-              item.product.barcode == oldItem.product.barcode);
-      if (isMatch && item.quantity == oldItem.quantity) {
-        final remaining = item.quantity - quantity;
-        if (remaining > 0) {
-          items.add(SaleItem(
-              product: item.product,
-              quantity: remaining,
-              unitPrice: item.unitPrice));
-        }
-      } else {
+              item.product.barcode == oldItem.product.barcode));
+    }
+    if (targetIndex < 0) {
+      throw Exception('لم يُعثر على المنتج داخل الفاتورة');
+    }
+
+    final items = <SaleItem>[];
+    for (int i = 0; i < sale.items.length; i++) {
+      final item = sale.items[i];
+      if (i != targetIndex) {
         items.add(item);
+        continue;
+      }
+      final remaining = item.quantity - quantity;
+      if (remaining > 0) {
+        items.add(SaleItem(
+            product: item.product,
+            quantity: remaining,
+            unitPrice: item.unitPrice));
       }
     }
     items.add(SaleItem(
@@ -284,7 +331,8 @@ class SalesRepository {
     if (difference.abs() > 0.009) {
       final label = '${oldItem.product.name} ← ${newProduct.name}';
       batch.set(_cashbox.doc(const Uuid().v4()), {
-        'type': difference > 0 ? 'Income' : 'Expense',
+        // الفرق السالب إرجاع لا مصروف — لئلا يُنقص الأرباح مرّتين.
+        'type': difference > 0 ? 'Income' : kRefundType,
         'amount': difference.abs(),
         'note': 'فرق استبدال ($label) — فاتورة '
             '${sale.id.length >= 8 ? sale.id.substring(0, 8).toUpperCase() : sale.id}',

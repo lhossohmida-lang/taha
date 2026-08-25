@@ -28,11 +28,16 @@ class CustomerSelection {
 ///
 /// - [allowSkip] يسمح بإتمام البيع بدون اسم زبون (البيع النقدي).
 /// - يرجع `null` إذا ألغى المستخدم العملية.
+/// - [nameSuggestions] إن مُرّرت، عُرضت بدل قائمة الزبائن العامة.
+///   الكريدي يعرض أصحاب حسابات الكريدي فقط، والفارسمون أصحاب الحجوزات
+///   فقط — إظهار كل الزبائن كان يُربك البائعة.
 Future<CustomerSelection?> showCustomerSelectDialog(
   BuildContext context, {
   required String paymentMethod,
   bool allowSkip = true,
   String initialName = '',
+  List<String>? nameSuggestions,
+  String suggestionsLabel = 'زبائن سابقون',
 }) {
   return showDialog<CustomerSelection>(
     context: context,
@@ -41,6 +46,8 @@ Future<CustomerSelection?> showCustomerSelectDialog(
       paymentMethod: paymentMethod,
       allowSkip: allowSkip,
       initialName: initialName,
+      nameSuggestions: nameSuggestions,
+      suggestionsLabel: suggestionsLabel,
     ),
   );
 }
@@ -50,11 +57,17 @@ class CustomerSelectDialog extends ConsumerStatefulWidget {
   final bool allowSkip;
   final String initialName;
 
+  /// أسماء جاهزة تُعرض بدل قائمة الزبائن (حسابات كريدي أو فارسمون).
+  final List<String>? nameSuggestions;
+  final String suggestionsLabel;
+
   const CustomerSelectDialog({
     super.key,
     required this.paymentMethod,
     this.allowSkip = true,
     this.initialName = '',
+    this.nameSuggestions,
+    this.suggestionsLabel = 'زبائن سابقون',
   });
 
   @override
@@ -100,6 +113,14 @@ class _CustomerSelectDialogState extends ConsumerState<CustomerSelectDialog> {
     FocusScope.of(context).unfocus();
   }
 
+  /// أسماء الحسابات المطابقة حين تُمرَّر قائمة خاصة (كريدي / فارسمون).
+  List<String> _nameMatches() {
+    final all = widget.nameSuggestions ?? const <String>[];
+    final query = _nameController.text.trim().toLowerCase();
+    if (query.isEmpty) return all.take(8).toList();
+    return all.where((n) => n.toLowerCase().contains(query)).take(10).toList();
+  }
+
   List<Customer> _matches(List<Customer> all) {
     final query = _nameController.text.trim().toLowerCase();
     if (query.isEmpty) {
@@ -136,8 +157,12 @@ class _CustomerSelectDialogState extends ConsumerState<CustomerSelectDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final all = ref.watch(customersProvider).value ?? const <Customer>[];
-    final matches = _matches(all);
+    final usingNames = widget.nameSuggestions != null;
+    final all = usingNames
+        ? const <Customer>[]
+        : (ref.watch(customersProvider).value ?? const <Customer>[]);
+    final matches = usingNames ? const <Customer>[] : _matches(all);
+    final nameMatches = usingNames ? _nameMatches() : const <String>[];
     final isNewCustomer =
         _selected == null && _nameController.text.trim().isNotEmpty;
 
@@ -239,7 +264,60 @@ class _CustomerSelectDialogState extends ConsumerState<CustomerSelectDialog> {
               ),
             ],
 
-            if (matches.isNotEmpty) ...[
+            if (usingNames) ...[
+              const SizedBox(height: 12),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  nameMatches.isEmpty
+                      ? 'لا يوجد حساب مطابق — سيُفتح حساب جديد بهذا الاسم'
+                      : widget.suggestionsLabel,
+                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+              ),
+              if (nameMatches.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 190),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: nameMatches.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        final name = nameMatches[index];
+                        return ListTile(
+                          dense: true,
+                          contentPadding:
+                              const EdgeInsets.symmetric(horizontal: 8),
+                          leading: CircleAvatar(
+                            radius: 15,
+                            backgroundColor:
+                                const Color(0xFFA2829F).withOpacity(0.15),
+                            child: const Icon(Icons.badge_outlined,
+                                size: 16, color: Color(0xFFA2829F)),
+                          ),
+                          title:
+                              Text(name, style: const TextStyle(fontSize: 13)),
+                          onTap: () {
+                            setState(() {
+                              _selected = null;
+                              _nameController.value = TextEditingValue(
+                                text: name,
+                                selection: TextSelection.collapsed(
+                                    offset: name.length),
+                              );
+                            });
+                            FocusScope.of(context).unfocus();
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ] else if (matches.isNotEmpty) ...[
               const SizedBox(height: 12),
               Align(
                 alignment: AlignmentDirectional.centerStart,

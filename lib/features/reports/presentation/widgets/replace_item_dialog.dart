@@ -17,11 +17,15 @@ class ReplaceItemDialog extends ConsumerStatefulWidget {
   final SaleItem oldItem;
   final String currentUserId;
 
+  /// موضع السطر داخل الفاتورة — المنتج قد يتكرّر في أسطر مستقلّة.
+  final int itemIndex;
+
   const ReplaceItemDialog({
     super.key,
     required this.sale,
     required this.oldItem,
     required this.currentUserId,
+    this.itemIndex = -1,
   });
 
   @override
@@ -96,6 +100,7 @@ class _ReplaceItemDialogState extends ConsumerState<ReplaceItemDialog> {
             quantity: _quantity,
             newUnitPrice: _newUnitPrice,
             currentUserId: widget.currentUserId,
+            itemIndex: widget.itemIndex,
           );
       if (mounted) Navigator.pop(context, true);
     } catch (e) {

@@ -29,6 +29,7 @@ import '../../../customers/presentation/providers/customer_provider.dart';
 import '../../../customers/presentation/widgets/customer_select_dialog.dart';
 import '../../../reservations/domain/models/reservation_model.dart';
 import '../../../reservations/data/reservation_repository.dart';
+import '../../../reservations/presentation/providers/reservation_provider.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 
@@ -200,9 +201,12 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     _refocusBarcodeField();
   }
 
-  /// الزر الرئيسي = بيع نقدي مباشر بلا نافذة اختيار نوع الطلب.
-  /// الكريدي والفارسمون والانتظار لها أزرارها أعلى السلة.
-  void _checkout() => _startSale('نقدًا');
+  /// الزر الرئيسي = بيع نقدي فوري بلا أي نافذة إطلاقاً.
+  ///
+  /// حُذفت بطاقة اسم الزبون منه بطلب صاحب المحل: البيع النقدي العادي لا
+  /// يحتاج اسماً، والانتظار أمام الزبونة يُبطئ الطابور. من أراد ربط
+  /// البيع باسم فليستعمل «كريدي» أو «فارسمون».
+  void _checkout() => _startSale('نقدًا', askCustomer: false);
 
   /// Enter: بيع نقدي فوري بلا اسم زبون وبلا طباعة.
   void _quickSaleNoPrint() => _startSale('نقدًا', print: false, askCustomer: false);
@@ -220,10 +224,33 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     // Enter السريع يبيع نقداً بلا اسم زبون وبلا طباعة.
     CustomerSelection? selection;
     if (askCustomer) {
+      // كل نوع طلب يعرض أسماء حساباته هو فقط.
+      List<String>? suggestions;
+      var label = 'زبائن سابقون';
+      if (paymentMethod == 'كريدي') {
+        suggestions = (ref.read(creditAccountsProvider).value ?? const [])
+            .map((a) => a.customerName)
+            .where((n) => n.trim().isNotEmpty)
+            .toSet()
+            .toList()
+          ..sort();
+        label = 'حسابات الكريدي';
+      } else if (paymentMethod == 'فارسمون') {
+        suggestions = (ref.read(reservationsProvider).value ?? const [])
+            .map((r) => r.customerName)
+            .where((n) => n.trim().isNotEmpty)
+            .toSet()
+            .toList()
+          ..sort();
+        label = 'حسابات الفارسمون';
+      }
+
       selection = await showCustomerSelectDialog(
         context,
         paymentMethod: paymentMethod,
         allowSkip: paymentMethod == 'نقدًا',
+        nameSuggestions: suggestions,
+        suggestionsLabel: label,
       );
       if (selection == null || !mounted) return;
     } else {
@@ -791,7 +818,8 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                                       padding: EdgeInsets.zero,
                                       constraints: const BoxConstraints(),
                                       icon: const Icon(Icons.local_offer, size: 18, color: Colors.orange),
-                                      onPressed: () => _showItemDiscountDialog(context, ref, item),
+                                      onPressed: () =>
+                                          _showItemDiscountDialog(context, ref, item, index),
                                     ),
                                   ],
                                 ),
@@ -807,8 +835,8 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                                       color: const Color(0xFFFF3B30),
                                       onTap: () {
                                         final next = item.unitPrice - 100;
-                                        ref.read(cartProvider.notifier).updatePrice(
-                                            item.product, next < 0 ? 0 : next);
+                                        ref.read(cartProvider.notifier)
+                                            .updatePriceAt(index, next < 0 ? 0 : next);
                                       },
                                     ),
                                     const SizedBox(width: 4),
@@ -820,7 +848,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                                       color: const Color(0xFF30D158),
                                       onTap: () => ref
                                           .read(cartProvider.notifier)
-                                          .updatePrice(item.product, item.unitPrice + 100),
+                                          .updatePriceAt(index, item.unitPrice + 100),
                                     ),
                                   ],
                                 ),
@@ -831,16 +859,16 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                             children: [
                               IconButton(
                                 icon: const Icon(Icons.remove_circle_outline, color: Color(0xFFFF3B30)),
-                                onPressed: () {
-                                  ref.read(cartProvider.notifier).updateQuantity(item.product, item.quantity - 1);
-                                },
+                                onPressed: () => ref
+                                    .read(cartProvider.notifier)
+                                    .updateQuantityAt(index, item.quantity - 1),
                               ),
                               Text('${item.quantity}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                               IconButton(
                                 icon: const Icon(Icons.add_circle_outline, color: Color(0xFF30D158)),
-                                onPressed: () {
-                                  ref.read(cartProvider.notifier).addProduct(item.product);
-                                },
+                                onPressed: () => ref
+                                    .read(cartProvider.notifier)
+                                    .updateQuantityAt(index, item.quantity + 1),
                               ),
                             ],
                           ),
@@ -1174,7 +1202,8 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     );
   }
 
-  void _showItemDiscountDialog(BuildContext context, WidgetRef ref, SaleItem item) {
+  void _showItemDiscountDialog(
+      BuildContext context, WidgetRef ref, SaleItem item, int index) {
     final controller = TextEditingController(text: item.unitPrice.toString());
     showDialog(
       context: context,
@@ -1198,7 +1227,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
           ElevatedButton(
             onPressed: () {
               final newPrice = double.tryParse(controller.text) ?? item.unitPrice;
-              ref.read(cartProvider.notifier).updatePrice(item.product, newPrice);
+              ref.read(cartProvider.notifier).updatePriceAt(index, newPrice);
               Navigator.pop(ctx);
             },
             child: const Text('تطبيق'),

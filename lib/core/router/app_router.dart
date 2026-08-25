@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../features/inventory/presentation/screens/inventory_screen.dart';
 import '../../features/inventory/presentation/screens/special_stock_screen.dart';
+import '../../features/inventory/presentation/screens/online_stock_screen.dart';
 import '../../features/inventory/presentation/screens/add_product_screen.dart';
 import '../../features/inventory/presentation/screens/image_migration_screen.dart';
 import '../../features/inventory/domain/models/product_model.dart';
@@ -14,6 +15,7 @@ import '../../features/reports/presentation/screens/reports_screen.dart';
 import '../../features/reports/presentation/screens/capital_screen.dart';
 import '../../features/reservations/presentation/screens/reservations_screen.dart';
 import '../../features/auth/presentation/screens/login_screen.dart';
+import '../../features/auth/presentation/screens/no_access_screen.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/employees/presentation/screens/employees_screen.dart';
 import '../../features/employees/presentation/screens/employee_details_screen.dart';
@@ -75,13 +77,18 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         final currentRoute = state.matchedLocation;
         
         bool hasAccess = allowed.any((route) => currentRoute.startsWith(route));
-        
+
+        // عامل بلا أي صلاحية: نعرض له شاشة تشرح الحال.
+        //
+        // كان يُعاد توجيهه إلى /login، وهناك يقول الشرط أعلاه «مسجّل دخوله
+        // وفي صفحة الدخول ⇒ اذهب إلى /sales»، فيرتدّ بلا نهاية ويبدو كأن
+        // الحساب لا يستطيع الدخول أصلاً. هذا كان سبب عطل دخول العمال.
+        if (allowed.isEmpty) {
+          return currentRoute == '/no-access' ? null : '/no-access';
+        }
+
         if (!hasAccess && currentRoute != '/login') {
-          if (allowed.isNotEmpty) {
-            return allowed.first;
-          } else {
-            return '/login';
-          }
+          return allowed.first;
         }
       }
 
@@ -91,6 +98,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/login',
         builder: (context, state) => const LoginScreen(),
+      ),
+      GoRoute(
+        path: '/no-access',
+        builder: (context, state) => const NoAccessScreen(),
       ),
       GoRoute(
         path: '/employees',
@@ -121,6 +132,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/capital',
         builder: (context, state) =>
             const PinGate(sectionName: 'رأس المال', child: CapitalScreen()),
+      ),
+      GoRoute(
+        path: '/inventory/online',
+        builder: (context, state) => const PinGate(
+            sectionName: 'المخزون الإلكتروني', child: OnlineStockScreen()),
       ),
       GoRoute(
         path: '/inventory/special',

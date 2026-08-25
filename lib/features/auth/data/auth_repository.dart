@@ -96,6 +96,7 @@ class AuthRepository {
     required List<String> allowedScreens,
     required double salary,
     required String salaryType,
+    List<String> shifts = const [],
     required String adminStoreId, // storeId الأدمن الذي يضيف الموظف
   }) async {
     if (adminStoreId.trim().isEmpty) {
@@ -135,6 +136,7 @@ class AuthRepository {
         allowedScreens: allowedScreens,
         salary: salary,
         salaryType: salaryType,
+        shifts: shifts,
         createdAt: DateTime.now(),
         storeId: adminStoreId,
       );

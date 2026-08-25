@@ -4,7 +4,7 @@ import VideoScenes from '../landing/VideoScenes';
 import { TESTIMONIALS } from '../landing/scenes.config';
 import Ornament from '../components/Ornament';
 import { useCatalog, useCategories, formatPrice, optimizedImage } from '../lib/catalog';
-import { WHATSAPP, INSTAGRAM } from '../firebase';
+import { WHATSAPP, WHATSAPP_DISPLAY, INSTAGRAM } from '../firebase';
 
 function SceneShell({ scene, children }) {
   return (
@@ -127,7 +127,7 @@ export default function Landing() {
                   className="inline-flex min-h-11 items-center gap-2 rounded-sm border border-white/35 px-6 py-3 text-sm text-white/90 transition hover:border-gold hover:text-gold"
                 >
                   <MessageCircle size={16} />
-                  واتساب
+                  واتساب {WHATSAPP_DISPLAY}
                 </a>
               )}
               {INSTAGRAM && (

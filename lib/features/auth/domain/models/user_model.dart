@@ -15,6 +15,13 @@ class UserModel {
   /// - Employee: storeId = uid الأدمن الذي أنشأ هذا الموظف
   final String storeId;
 
+  /// برنامج دوام العامل: فترات العمل في الأسبوع.
+  ///
+  /// كل عنصر بصيغة `'يوم_فترة'` مثل `'sat_am'` و`'sat_pm'`، فيمكن للعامل
+  /// أن يعمل نصف يوم (صباحاً فقط أو مساءً فقط). قائمة فارغة = بلا برنامج
+  /// محدّد (السلوك القديم لكل الحسابات السابقة).
+  final List<String> shifts;
+
   UserModel({
     required this.uid,
     required this.email,
@@ -25,6 +32,7 @@ class UserModel {
     this.salaryType = 'monthly',
     this.withdrawnAmount = 0.0,
     required this.createdAt,
+    this.shifts = const [],
     String? storeId,
   }) : storeId = storeId ?? uid; // Admin default: storeId = uid
 
@@ -43,8 +51,17 @@ class UserModel {
       'withdrawnAmount': withdrawnAmount,
       'createdAt': createdAt.toIso8601String(),
       'storeId': storeId,
+      'shifts': shifts,
     };
   }
+
+  /// عدد أيام العمل في الأسبوع (اليوم الذي فيه فترة واحدة يُحسب نصف يوم).
+  double get weeklyDays {
+    if (shifts.isEmpty) return 0;
+    return shifts.length / 2;
+  }
+
+  bool worksAt(String day, String period) => shifts.contains('${day}_$period');
 
   factory UserModel.fromMap(Map<String, dynamic> map, String id) {
     return UserModel(
@@ -58,6 +75,7 @@ class UserModel {
       withdrawnAmount: (map['withdrawnAmount'] ?? 0.0).toDouble(),
       createdAt: map['createdAt'] != null ? DateTime.parse(map['createdAt']) : DateTime.now(),
       storeId: map['storeId'] ?? id, // fallback: storeId = uid (admin case)
+      shifts: List<String>.from(map['shifts'] ?? const []),
     );
   }
 }

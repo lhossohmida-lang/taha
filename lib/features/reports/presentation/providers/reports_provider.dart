@@ -99,6 +99,14 @@ final filteredSoldCapitalProvider = Provider<double>((ref) {
 /// مرّتين — مرّة كربح مسحوب ومرّة كأنه مصروف.
 const String kProfitWithdrawalType = 'ProfitWithdrawal';
 
+/// نوع الحركة المخصّص لإرجاع منتج إلى الزبونة.
+///
+/// إرجاع المنتج **ليس مصروفاً على المحل**، بل إلغاء لجزء من بيعة: الفاتورة
+/// نفسها تُنقص فتقلّ المبيعات والفائدة تلقائياً، والنقود تخرج من الصندوق.
+/// حسابه ضمن المصاريف كان يُنقص «الفائدة بعد المصاريف» مرّتين — مرّة لأن
+/// الفاتورة نقصت ومرّة لأنه عُدّ مصروفاً.
+const String kRefundType = 'Refund';
+
 /// كل المصاريف والسحوبات من صندوق النقود داخل الفترة.
 ///
 /// يشمل المصاريف والسحوبات والرواتب — ولا يشمل سحب الأرباح عند إغلاق
@@ -124,6 +132,8 @@ final filteredExpensesProvider = StreamProvider<double>((ref) {
       if (type == 'Income' || type == 'Initial') continue;
       // سحب الأرباح ليس مصروفاً — يُحسب وحده.
       if (isProfitWithdrawal(type, data['note'])) continue;
+      // وكذلك إرجاع منتج: إلغاء بيع لا مصروف.
+      if (isRefund(type, data['note'])) continue;
 
       final rawDate = data['timestamp'];
       final date = rawDate is String ? DateTime.tryParse(rawDate) : null;
@@ -140,11 +150,53 @@ final filteredExpensesProvider = StreamProvider<double>((ref) {
 ///
 /// نتعرّف عليها بالنوع الجديد، وأيضاً بالملاحظة للحركات القديمة التي
 /// سُجّلت قبل فصل النوع، حتى لا تبقى محسوبة ضمن المصاريف.
+/// هل هذه الحركة إرجاع منتج؟
+///
+/// نتعرّف عليها بالنوع الجديد وبالملاحظة للحركات القديمة التي سُجّلت
+/// كمصروف قبل فصل النوع، فلا تبقى تُنقص الأرباح ظلماً.
+bool isRefund(String type, Object? note) {
+  if (type == kRefundType) return true;
+  final text = (note as String?) ?? '';
+  return text.contains('إرجاع منتج') || text.contains('فرق استبدال');
+}
+
 bool isProfitWithdrawal(String type, Object? note) {
   if (type == kProfitWithdrawalType) return true;
   final text = (note as String?) ?? '';
   return text.contains('إغلاق الصندوق') || text.contains('سحب أرباح');
 }
+
+/// إرجاعات المنتجات داخل الفترة — منفصلة عن المصاريف.
+final refundsProvider = StreamProvider<double>((ref) {
+  final storeId = ref.watch(storeIdProvider);
+  if (storeId == null || storeId.isEmpty) return Stream.value(0.0);
+
+  final start = ref.watch(reportStartDateProvider);
+  final end = ref.watch(reportEndDateProvider);
+
+  return FirebaseFirestore.instance
+      .collection('stores')
+      .doc(storeId)
+      .collection('cashbox_transactions')
+      .snapshots()
+      .map((snapshot) {
+    double total = 0;
+    for (final doc in snapshot.docs) {
+      final data = doc.data();
+      final type = data['type'] as String? ?? '';
+      if (type == 'Income' || type == 'Initial') continue;
+      if (!isRefund(type, data['note'])) continue;
+
+      final rawDate = data['timestamp'];
+      final date = rawDate is String ? DateTime.tryParse(rawDate) : null;
+      if (date == null) continue;
+      if (date.isBefore(start) || date.isAfter(end)) continue;
+
+      total += (data['amount'] ?? 0).toDouble();
+    }
+    return total;
+  });
+});
 
 /// سحب الأرباح داخل الفترة — منفصل تماماً عن المصاريف.
 final profitWithdrawalsProvider = StreamProvider<double>((ref) {
@@ -287,11 +339,19 @@ final specialStockRetailValueProvider = Provider<double>((ref) {
       0.0, (sum, p) => sum + (p.sellPrice * p.quantity));
 });
 
-/// وعاء الزكاة = المخزون العادي + المخزون الخاص (بسعر البيع)
+/// قيمة المخزون الإلكتروني بسعر البيع — يدخل في الزكاة كذلك.
+final onlineStockRetailValueProvider = Provider<double>((ref) {
+  final products = ref.watch(onlineStockProvider).value ?? const [];
+  return products.fold<double>(
+      0.0, (sum, p) => sum + (p.sellPrice * p.quantity));
+});
+
+/// وعاء الزكاة = المخزون العادي + الخاص + الإلكتروني (بسعر البيع)
 ///                + نقود الصندوق + كريديات الزبائن.
 final zakatBaseProvider = Provider<double>((ref) {
   return ref.watch(inventoryRetailValueProvider) +
       ref.watch(specialStockRetailValueProvider) +
+      ref.watch(onlineStockRetailValueProvider) +
       ref.watch(cashboxBalanceProvider) +
       ref.watch(receivablesProvider);
 });

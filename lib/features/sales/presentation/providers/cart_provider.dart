@@ -77,60 +77,53 @@ class CartNotifier extends Notifier<List<SaleItem>> {
         );
   }
 
+  /// يضيف المنتج **كسطر مستقلّ** في السلة.
+  ///
+  /// لا نجمع نفس المنتج في سطر واحد عمداً: صاحب المحل يريد رؤية كل قطعة
+  /// وحدها ليعدّل سعرها منفردة (تخفيض على قطعة دون أختها)، والجمع كان
+  /// يمنع ذلك ويخفي عدد القطع الحقيقي أمام الزبونة.
   void addProduct(Product product, {int quantity = 1}) {
-    final existingIndex = state.indexWhere((item) => item.product.id == product.id);
-    if (existingIndex >= 0) {
-      final updatedItems = [...state];
-      final existingItem = updatedItems[existingIndex];
-      updatedItems[existingIndex] = SaleItem(
-        product: product,
-        quantity: existingItem.quantity + quantity,
-        unitPrice: existingItem.unitPrice,
-      );
-      state = updatedItems;
-    } else {
-      state = [
-        ...state,
-        SaleItem(product: product, quantity: quantity, unitPrice: product.sellPrice),
-      ];
-    }
+    state = [
+      ...state,
+      SaleItem(product: product, quantity: quantity, unitPrice: product.sellPrice),
+    ];
     _syncToOtherDevices();
   }
 
-  void updatePrice(Product product, double newPrice) {
-    final existingIndex = state.indexWhere((item) => item.product.id == product.id);
-    if (existingIndex >= 0) {
-      final updatedItems = [...state];
-      updatedItems[existingIndex] = SaleItem(
-        product: product,
-        quantity: updatedItems[existingIndex].quantity,
-        unitPrice: newPrice,
-      );
-      state = updatedItems;
-      _syncToOtherDevices();
-    }
+  /// تعديل سعر سطر بعينه (بموضعه لا بمعرّف المنتج — قد يتكرّر المنتج).
+  void updatePriceAt(int index, double newPrice) {
+    if (index < 0 || index >= state.length) return;
+    final updated = [...state];
+    updated[index] = SaleItem(
+      product: updated[index].product,
+      quantity: updated[index].quantity,
+      unitPrice: newPrice,
+    );
+    state = updated;
+    _syncToOtherDevices();
   }
 
-  void updateQuantity(Product product, int quantity) {
+  /// تعديل كمية سطر بعينه. الصفر يحذف السطر.
+  void updateQuantityAt(int index, int quantity) {
+    if (index < 0 || index >= state.length) return;
     if (quantity <= 0) {
-      removeProduct(product);
+      removeAt(index);
       return;
     }
-    final existingIndex = state.indexWhere((item) => item.product.id == product.id);
-    if (existingIndex >= 0) {
-      final updatedItems = [...state];
-      updatedItems[existingIndex] = SaleItem(
-        product: product,
-        quantity: quantity,
-        unitPrice: updatedItems[existingIndex].unitPrice,
-      );
-      state = updatedItems;
-      _syncToOtherDevices();
-    }
+    final updated = [...state];
+    updated[index] = SaleItem(
+      product: updated[index].product,
+      quantity: quantity,
+      unitPrice: updated[index].unitPrice,
+    );
+    state = updated;
+    _syncToOtherDevices();
   }
 
-  void removeProduct(Product product) {
-    state = state.where((item) => item.product.id != product.id).toList();
+  void removeAt(int index) {
+    if (index < 0 || index >= state.length) return;
+    final updated = [...state]..removeAt(index);
+    state = updated;
     _syncToOtherDevices();
   }
 

@@ -10,6 +10,7 @@ import '../../utils/print_helper.dart';
 import '../widgets/print_ticket_dialog.dart';
 import '../widgets/quantity_adjust_dialog.dart';
 import 'special_stock_screen.dart';
+import 'online_stock_screen.dart';
 import '../../../settings/data/settings_repository.dart';
 
 class InventoryScreen extends ConsumerStatefulWidget {
@@ -226,6 +227,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                 case 'special':
                   context.push('/inventory/special');
                   break;
+                case 'online':
+                  context.push('/inventory/online');
+                  break;
                 case 'unpublish_all':
                   _unpublishAll();
                   break;
@@ -259,6 +263,16 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                     Icon(Icons.lock_outline, size: 18),
                     SizedBox(width: 8),
                     Text('المخزون الخاص'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'online',
+                child: Row(
+                  children: [
+                    Icon(Icons.shopping_bag_outlined, size: 18),
+                    SizedBox(width: 8),
+                    Text('المخزون الإلكتروني'),
                   ],
                 ),
               ),
@@ -433,6 +447,14 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                                 ? 'إزالة من المتجر الإلكتروني'
                                 : 'إعادة إلى المتجر الإلكتروني',
                             onPressed: () => _toggleStoreSync(product),
+                          ),
+                          // نقل إلى المخزون الإلكتروني.
+                          IconButton(
+                            icon: const Icon(Icons.shopping_bag_outlined,
+                                color: Color(0xFF00838F)),
+                            tooltip: 'نقل إلى المخزون الإلكتروني',
+                            onPressed: () =>
+                                showOnlineStockTransferDialog(context, ref, product),
                           ),
                           // نقل إلى المخزون الخاص: تخرج قيمته من رأس المال.
                           IconButton(

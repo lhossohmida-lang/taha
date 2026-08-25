@@ -5,6 +5,8 @@ import '../../../auth/domain/models/user_model.dart';
 import '../../../cashbox/domain/models/cash_transaction_model.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../widgets/employee_sales_tab.dart';
+import '../widgets/shift_schedule_picker.dart';
+import '../../data/employee_repository.dart';
 
 class EmployeeDetailsScreen extends ConsumerWidget {
   final UserModel employee;
@@ -18,6 +20,13 @@ class EmployeeDetailsScreen extends ConsumerWidget {
       child: Scaffold(
         appBar: AppBar(
           title: Text(employee.name),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.calendar_month),
+              tooltip: 'برنامج الدوام',
+              onPressed: () => _editShifts(ref),
+            ),
+          ],
           bottom: const TabBar(
             tabs: [
               Tab(icon: Icon(Icons.receipt_long), text: 'مبيعاته'),
@@ -33,6 +42,66 @@ class EmployeeDetailsScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  /// نافذة تعديل برنامج الدوام: كل يوم مقسوم صباحاً ومساءً.
+  Future<void> _editShifts(WidgetRef ref) async {
+    final context = ref.context;
+    var shifts = employee.shifts.toSet();
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Row(children: [
+            const Icon(Icons.calendar_month, color: Color(0xFF6A5C8C)),
+            const SizedBox(width: 8),
+            Expanded(child: Text('دوام ${employee.name}',
+                style: const TextStyle(fontSize: 17))),
+          ]),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: ShiftSchedulePicker(
+                selected: shifts,
+                onChanged: (v) => setDlg(() => shifts = v),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF6A5C8C),
+                  foregroundColor: Colors.white),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (saved != true) return;
+    try {
+      await ref
+          .read(employeeRepositoryProvider)
+          .updateShifts(employee.uid, shifts.toList()..sort());
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('حُفظ برنامج الدوام ✓'),
+          backgroundColor: Colors.green,
+        ));
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خطأ: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
   }
 
   Widget _withdrawalsTab(WidgetRef ref) {

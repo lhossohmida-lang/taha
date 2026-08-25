@@ -17,16 +17,19 @@ class CapitalScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final normalCapital = ref.watch(normalStockCapitalProvider);
     final specialCapital = ref.watch(specialStockValueProvider);
+    final onlineCapital = ref.watch(onlineStockValueProvider);
     final zakat = ref.watch(zakatProvider);
 
     final normalRetail = ref.watch(inventoryRetailValueProvider);
     final specialRetail = ref.watch(specialStockRetailValueProvider);
+    final onlineRetail = ref.watch(onlineStockRetailValueProvider);
     final cash = ref.watch(cashboxBalanceProvider);
     final credits = ref.watch(receivablesProvider);
     final zakatBase = ref.watch(zakatBaseProvider);
 
     final normalCount = ref.watch(inventoryProvider).value?.length ?? 0;
     final specialCount = ref.watch(specialStockProvider).value?.length ?? 0;
+    final onlineCount = ref.watch(onlineStockProvider).value?.length ?? 0;
 
     return Scaffold(
       drawer: const AppNavigationDrawer(),
@@ -59,6 +62,18 @@ class CapitalScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
           _CapitalCard(
+            title: 'رأس المال في المخزون الإلكتروني',
+            subtitle: 'بضاعة مخصّصة للبيع عبر الإنترنت',
+            value: onlineCapital,
+            icon: Icons.shopping_bag_outlined,
+            color: const Color(0xFF00838F),
+            details: [
+              _Detail('عدد الأنواع', '$onlineCount'),
+              _Detail('قيمته بسعر البيع', onlineRetail),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _CapitalCard(
             title: 'الزكاة',
             subtitle: 'وعاء الزكاة × 2.5٪',
             value: zakat,
@@ -67,6 +82,7 @@ class CapitalScreen extends ConsumerWidget {
             details: [
               _Detail('المخزون العادي (بسعر البيع)', normalRetail),
               _Detail('المخزون الخاص (بسعر البيع)', specialRetail),
+              _Detail('المخزون الإلكتروني (بسعر البيع)', onlineRetail),
               _Detail('نقود الصندوق', cash),
               _Detail('كريديات الزبائن', credits),
               _Detail('مجموع الوعاء', zakatBase, bold: true),
@@ -80,9 +96,10 @@ class CapitalScreen extends ConsumerWidget {
               borderRadius: BorderRadius.circular(12),
             ),
             child: const Text(
-              'الزكاة تُحسب على المخزون العادي والمخزون الخاص معاً بسعر البيع، '
-              'مع نقود الصندوق وكريديات الزبائن المنتظرة. '
-              'المخزون الخاص خارج رأس المال لكنه داخل الزكاة لأنه مال مملوك.',
+              'الزكاة تُحسب على المخزون العادي والخاص والإلكتروني معاً بسعر '
+              'البيع، مع نقود الصندوق وكريديات الزبائن المنتظرة. '
+              'المخزونان الخاص والإلكتروني خارج رأس المال العادي، لكنهما '
+              'داخل الزكاة لأنهما مال مملوك.',
               style: TextStyle(fontSize: 11.5, color: Colors.grey),
             ),
           ),

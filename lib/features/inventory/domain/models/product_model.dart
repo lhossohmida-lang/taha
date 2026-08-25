@@ -40,6 +40,12 @@ class Product {
   /// إرجاعها إلى المخزون العادي يُعيد قيمتها إلى رأس المال كما كانت.
   final bool specialStock;
 
+  /// «المخزون الإلكتروني»: بضاعة مخصّصة للبيع عبر الإنترنت.
+  ///
+  /// له نفس خصائص المخزون الخاص: خارج رأس المال وخارج المخزون العادي
+  /// وخارج نقطة البيع، لكنه داخل الزكاة لأنه مال مملوك.
+  final bool onlineStock;
+
   Product({
     required this.id,
     required this.name,
@@ -59,6 +65,7 @@ class Product {
     this.publishedToStore = true,
     this.reserved = 0,
     this.specialStock = false,
+    this.onlineStock = false,
   });
 
   /// الكمية المتاحة فعلياً للبيع (بعد خصم المحجوز).
@@ -84,6 +91,7 @@ class Product {
       'publishedToStore': publishedToStore,
       'reserved': reserved,
       'specialStock': specialStock,
+      'onlineStock': onlineStock,
     };
   }
 
@@ -116,6 +124,7 @@ class Product {
       reserved: map['reserved']?.toInt() ?? 0,
       // المنتجات القديمة بلا الحقل ليست مخزوناً خاصاً.
       specialStock: map['specialStock'] ?? false,
+      onlineStock: map['onlineStock'] ?? false,
     );
   }
 
@@ -164,6 +173,7 @@ class Product {
     bool? publishedToStore,
     int? reserved,
     bool? specialStock,
+    bool? onlineStock,
   }) {
     return Product(
       id: id ?? this.id,
@@ -184,6 +194,7 @@ class Product {
       publishedToStore: publishedToStore ?? this.publishedToStore,
       reserved: reserved ?? this.reserved,
       specialStock: specialStock ?? this.specialStock,
+      onlineStock: onlineStock ?? this.onlineStock,
     );
   }
 }

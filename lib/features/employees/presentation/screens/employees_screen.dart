@@ -6,6 +6,7 @@ import '../../../auth/domain/models/user_model.dart';
 import '../../../auth/data/auth_repository.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../../shared/widgets/app_navigation_drawer.dart';
+import '../widgets/shift_schedule_picker.dart';
 
 class EmployeesScreen extends ConsumerWidget {
   const EmployeesScreen({super.key});
@@ -41,7 +42,16 @@ class EmployeesScreen extends ConsumerWidget {
                   child: Text(employee.name.isNotEmpty ? employee.name[0] : 'ع', style: const TextStyle(color: Colors.white)),
                 ),
                 title: Text(employee.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text('${employee.salaryType == 'daily' ? 'راتب يومي' : 'راتب شهري'}: ${employee.salary} د.ج | المتبقي: ${employee.remainingSalary} د.ج'),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${employee.salaryType == 'daily' ? 'راتب يومي' : 'راتب شهري'}: ${employee.salary} د.ج | المتبقي: ${employee.remainingSalary} د.ج'),
+                    Text(describeShifts(employee.shifts),
+                        style: const TextStyle(fontSize: 11, color: Color(0xFF6A5C8C)),
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ],
+                ),
+                isThreeLine: true,
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -159,10 +169,21 @@ class _AddEmployeeDialogState extends ConsumerState<_AddEmployeeDialog> {
     '/reports': 'لاروسات',
   };
   final Set<String> _selectedScreens = {'/sales'};
+  Set<String> _shifts = {};
   bool _isLoading = false;
 
   void _submit() async {
     if (_emailController.text.isEmpty || _passwordController.text.isEmpty || _nameController.text.isEmpty) return;
+
+    // عامل بلا أي قسم لا يستطيع استعمال التطبيق إطلاقاً — نمنع إنشاءه
+    // بدل أن يكتشف صاحب المحل ذلك بعد أن يعطي العامل حسابه.
+    if (_selectedScreens.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('اختر قسماً واحداً على الأقل للعامل'),
+        backgroundColor: Colors.orange,
+      ));
+      return;
+    }
     
     final storeId = ref.read(storeIdProvider);
     if (storeId == null) {
@@ -179,6 +200,7 @@ class _AddEmployeeDialogState extends ConsumerState<_AddEmployeeDialog> {
         allowedScreens: _selectedScreens.toList(),
         salary: double.tryParse(_salaryController.text) ?? 0.0,
         salaryType: _salaryType,
+        shifts: _shifts.toList()..sort(),
         adminStoreId: storeId,
       );
       if (mounted) {
@@ -242,6 +264,11 @@ class _AddEmployeeDialogState extends ConsumerState<_AddEmployeeDialog> {
                     },
                   ),
                 ],
+              ),
+              const SizedBox(height: 16),
+              ShiftSchedulePicker(
+                selected: _shifts,
+                onChanged: (v) => setState(() => _shifts = v),
               ),
               const SizedBox(height: 16),
               const Text('الصلاحيات (الشاشات المسموحة):', style: TextStyle(fontWeight: FontWeight.bold)),

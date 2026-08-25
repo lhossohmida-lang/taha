@@ -1,5 +1,5 @@
 /**
- * Firebase — متجر «محل طه» (حجاب وروب حجاب).
+ * Firebase — متجر «محل طه للألبسة النسائية الشرعية».
  *
  * يشير إلى نفس مشروع تطبيق المحل (taha-cff7d) لأنه مصدر البيانات.
  * المتجر يقرأ من publicCatalog فقط (مرآة عامة بلا سعر شراء ولا مورّد)،
@@ -21,7 +21,12 @@ export const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app);
 
 export const STORE_ID = import.meta.env.VITE_STORE_ID;
-export const WHATSAPP = import.meta.env.VITE_WHATSAPP || '';
+// الرقم بصيغة دولية بلا + (wa.me لا يقبل الصفر الأول ولا الرموز).
+export const WHATSAPP = import.meta.env.VITE_WHATSAPP || '213699091292';
+
+/// نفس الرقم كما يكتبه الزبون محلياً — يُعرض بجانب كلمة «واتساب».
+export const WHATSAPP_DISPLAY =
+  import.meta.env.VITE_WHATSAPP_DISPLAY || '0699091292';
 export const INSTAGRAM = import.meta.env.VITE_INSTAGRAM || '';
 
-export const STORE_NAME = 'محل طه — حجاب وروب حجاب';
+export const STORE_NAME = 'محل طه للألبسة النسائية الشرعية';

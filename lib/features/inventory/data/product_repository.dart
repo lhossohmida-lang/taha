@@ -39,7 +39,9 @@ class ProductRepository {
   void _applyMirror(WriteBatch batch, Product product) {
     final mirrorRef = _publicProducts.doc(product.id);
     // المخزون الخاص لا يُنشر في المتجر إطلاقاً مهما كان publishedToStore.
-    if (product.publishedToStore && !product.specialStock) {
+    if (product.publishedToStore &&
+        !product.specialStock &&
+        !product.onlineStock) {
       batch.set(mirrorRef, product.toPublicMap());
     } else {
       // غير معروض = يُحذف من المرآة، لا يُكتب مخفياً (لا نسرّب ما لا يُعرض).
@@ -90,6 +92,15 @@ class ProductRepository {
     final updated = product.copyWith(specialStock: value);
     final batch = _firestore.batch();
     batch.update(_products.doc(product.id), {'specialStock': value});
+    _applyMirror(batch, updated);
+    await batch.commit();
+  }
+
+  /// نقل منتج إلى «المخزون الإلكتروني» أو إرجاعه منه.
+  Future<void> setOnlineStock(Product product, bool value) async {
+    final updated = product.copyWith(onlineStock: value);
+    final batch = _firestore.batch();
+    batch.update(_products.doc(product.id), {'onlineStock': value});
     _applyMirror(batch, updated);
     await batch.commit();
   }
@@ -167,7 +178,9 @@ class ProductRepository {
       for (final doc in docs.skip(i).take(chunkSize)) {
         final product = Product.fromFirestore(doc);
         liveIds.add(product.id);
-        if (product.publishedToStore && !product.specialStock) {
+        if (product.publishedToStore &&
+            !product.specialStock &&
+            !product.onlineStock) {
           batch.set(_publicProducts.doc(product.id), product.toPublicMap());
           published++;
         } else {

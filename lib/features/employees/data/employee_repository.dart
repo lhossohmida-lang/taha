@@ -74,6 +74,11 @@ class EmployeeRepository {
     });
   }
 
+  /// حفظ برنامج دوام العامل (فترات الأسبوع).
+  Future<void> updateShifts(String employeeId, List<String> shifts) async {
+    await _users.doc(employeeId).update({'shifts': shifts});
+  }
+
   Future<void> addTransaction(EmployeeTransaction transaction, {bool updateCashbox = false, String? adminId}) async {
     final batch = _firestore.batch();
 

@@ -336,7 +336,7 @@ class _ProductHistoryScreenState extends ConsumerState<ProductHistoryScreen> {
               Expanded(
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(foregroundColor: Colors.orange),
-                  onPressed: () => _showReturnDialog(sale, item),
+                  onPressed: () => _pickItemThen(sale, item, _showReturnDialog),
                   icon: const Icon(Icons.undo, size: 16),
                   label: const Text('إرجاع المنتج', style: TextStyle(fontSize: 12)),
                 ),
@@ -346,7 +346,7 @@ class _ProductHistoryScreenState extends ConsumerState<ProductHistoryScreen> {
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                       foregroundColor: const Color(0xFF6A5C8C)),
-                  onPressed: () => _showReplaceDialog(sale, item),
+                  onPressed: () => _pickItemThen(sale, item, _showReplaceDialog),
                   icon: const Icon(Icons.swap_horiz, size: 16),
                   label: const Text('استبدال', style: TextStyle(fontSize: 12)),
                 ),
@@ -367,14 +367,86 @@ class _ProductHistoryScreenState extends ConsumerState<ProductHistoryScreen> {
     );
   }
 
+  /// يسأل عن أي منتج من الفاتورة قبل الإرجاع أو الاستبدال.
+  ///
+  /// الفاتورة قد تحوي عدّة منتجات، وكانت العملية تقع دائماً على المنتج
+  /// الذي طابق البحث فقط، فلا يمكن إرجاع غيره من نفس الفاتورة.
+  Future<void> _pickItemThen(
+    Sale sale,
+    SaleItem matched,
+    Future<void> Function(Sale sale, SaleItem item, int index) action,
+  ) async {
+    if (sale.items.length <= 1) {
+      await action(sale, sale.items.first, 0);
+      return;
+    }
+
+    final matchedIndex = sale.items.indexOf(matched);
+    final chosen = await showDialog<int>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('أي منتج من الفاتورة؟', style: TextStyle(fontSize: 17)),
+        children: [
+          for (int i = 0; i < sale.items.length; i++)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, i),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                decoration: i == matchedIndex
+                    ? BoxDecoration(
+                        color: const Color(0xFFA2829F).withOpacity(0.10),
+                        borderRadius: BorderRadius.circular(8),
+                      )
+                    : null,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(sale.items[i].product.name,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 14)),
+                          Text(
+                            '${sale.items[i].quantity} × '
+                            '${sale.items[i].unitPrice.toStringAsFixed(2)} د.ج',
+                            style: const TextStyle(fontSize: 11, color: Colors.grey),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text('${sale.items[i].total.toStringAsFixed(2)} د.ج',
+                        style: const TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.bold)),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: 4),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إلغاء'),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (chosen == null || !mounted) return;
+    await action(sale, sale.items[chosen], chosen);
+  }
+
   /// بطاقة الاستبدال: تبحث عن البديل بالاسم أو بالباركود ثم تنفّذ التبديل.
-  Future<void> _showReplaceDialog(Sale sale, SaleItem item) async {
+  Future<void> _showReplaceDialog(Sale sale, SaleItem item, int index) async {
     final userId = ref.read(currentUserProvider).value?.uid ?? '';
     final done = await showDialog<bool>(
       context: context,
       builder: (_) => ReplaceItemDialog(
         sale: sale,
         oldItem: item,
+        itemIndex: index,
         currentUserId: userId,
       ),
     );
@@ -423,7 +495,7 @@ class _ProductHistoryScreenState extends ConsumerState<ProductHistoryScreen> {
     }
   }
 
-  void _showReturnDialog(Sale sale, SaleItem item) {
+  Future<void> _showReturnDialog(Sale sale, SaleItem item, int index) async {
     int quantity = 1;
     bool processing = false;
 

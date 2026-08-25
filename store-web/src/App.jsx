@@ -8,7 +8,7 @@ import Cart from './pages/Cart';
 import Checkout from './pages/Checkout';
 import Favorites from './pages/Favorites';
 import Ornament from './components/Ornament';
-import { STORE_NAME, WHATSAPP, INSTAGRAM } from './firebase';
+import { STORE_NAME, WHATSAPP, WHATSAPP_DISPLAY, INSTAGRAM } from './firebase';
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -25,7 +25,7 @@ function Footer() {
         <p className="font-display text-2xl text-ink">{STORE_NAME}</p>
         <Ornament className="my-4" />
         <p className="text-xs leading-relaxed text-muted">
-          حجاب وروب حجاب بخامات مريحة — التوصيل لكل ولايات الجزائر
+          ألبسة نسائية شرعية بخامات مريحة — التوصيل لكل ولايات الجزائر
         </p>
         <div className="mt-4 flex justify-center gap-4 text-sm">
           {WHATSAPP && (
@@ -35,7 +35,7 @@ function Footer() {
               rel="noreferrer noopener"
               className="min-h-11 leading-[44px] text-mauve transition hover:text-gold"
             >
-              واتساب
+              واتساب {WHATSAPP_DISPLAY}
             </a>
           )}
           {INSTAGRAM && (

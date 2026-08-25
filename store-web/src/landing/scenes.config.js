@@ -17,7 +17,7 @@ export const SCENES = [
     gradient: 'linear-gradient(135deg, #2A1F28 0%, #4A3546 45%, #8E6B7C 100%)',
     eyebrow: 'محل طه',
     title: 'حجابكِ وروبكِ',
-    subtitle: 'حجاب وروب حجاب بخامات مريحة وألوان هادئة — لِطلّةٍ محتشمة كل يوم.',
+    subtitle: 'ألبسة نسائية شرعية بخامات مريحة وألوان هادئة — لِطلّةٍ محتشمة كل يوم.',
     cta: { label: 'تسوّقي الآن', href: '/shop' },
   },
   {
@@ -27,7 +27,7 @@ export const SCENES = [
     poster: '/videos/02-collections.webp',
     gradient: 'linear-gradient(135deg, #3A2C38 0%, #6E5566 55%, #A2829F 100%)',
     eyebrow: 'ما نبيعه',
-    title: 'حجاب وروب حجاب',
+    title: 'ألبسة نسائية شرعية',
     subtitle: 'صنفان فقط، لكن بعناية في الخامة والقَصّة واللون.',
   },
   {
