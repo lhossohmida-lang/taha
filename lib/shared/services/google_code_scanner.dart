@@ -19,6 +19,33 @@ class GoogleCodeScanner {
 
   static bool get isAvailable => !kIsWeb && Platform.isAndroid;
 
+  /// نتيجة فحص توفّر وحدة الماسح — تُفحص مرّة واحدة لكل تشغيل.
+  static bool? _moduleReady;
+
+  /// هل وحدة ماسح جوجل منزَّلة على هذا الجهاز؟
+  ///
+  /// الوحدة تُنزَّل من خدمات جوجل، ولا تصل تلقائياً حين يُثبَّت التطبيق من
+  /// ملف APK مباشرةً بدل متجر Play. الفحص هنا يمنع انتظاراً طويلاً أمام
+  /// الزبونة: إن لم تكن جاهزة ننتقل فوراً إلى كاميرا التطبيق.
+  static bool get isModuleReady => _moduleReady ?? false;
+
+  /// يفحص التوفّر مرّة واحدة عند تشغيل التطبيق.
+  ///
+  /// الفحص هنا لا عند الضغط على زر المسح: تأخير ثانية أمام الزبونة غير
+  /// مقبول، وما دامت النتيجة غير معروفة نستعمل كاميرا التطبيق فوراً.
+  static Future<void> warmUp() async {
+    if (!isAvailable || _moduleReady != null) return;
+    try {
+      final ok = await _channel
+          .invokeMethod<bool>('isAvailable')
+          .timeout(const Duration(seconds: 4));
+      _moduleReady = ok ?? false;
+    } catch (e) {
+      debugPrint('GoogleCodeScanner: availability check failed -> $e');
+      _moduleReady = false;
+    }
+  }
+
   /// يفتح ماسح جوجل ويرجع الباركود، أو `null` إن ألغى المستخدم.
   ///
   /// يرمي [PlatformException] إن تعذّر تشغيل الماسح (خدمات جوجل غير متوفّرة

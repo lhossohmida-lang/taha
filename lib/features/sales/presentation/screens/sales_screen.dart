@@ -13,6 +13,7 @@ import '../../domain/models/sale_model.dart';
 import '../../data/sales_repository.dart';
 import '../../data/held_cart_repository.dart';
 import '../../../../shared/widgets/barcode_scanner_dialog.dart' as c_dialog;
+import '../../../../shared/utils/barcode_matcher.dart';
 import '../../../../shared/widgets/glass_container.dart';
 import '../../../../shared/widgets/section_search_field.dart';
 import '../../../../shared/widgets/app_navigation_drawer.dart';
@@ -134,39 +135,45 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     super.dispose();
   }
 
-  /// يبحث بالباركود أولاً، وإن لم يجد يبحث بالاسم داخل المخزون المحمّل.
-  /// هكذا تعمل خانة البحث مع المنتجات التي لا نعرف باركودها.
+  /// يبحث عن المنتج بالباركود ثم بالاسم، ويضيفه إلى السلة.
+  ///
+  /// الترتيب مقصود: البحث في القائمة المحمّلة **أولاً** لأنه فوري ولا
+  /// يحتاج شبكة. الاستعلام من الخادم كان أولاً، فإن كانت الشبكة بطيئة أو
+  /// مقطوعة تأخّر أو رمى استثناءً فلا يصل الأمر إلى البحث المحلّي أصلاً،
+  /// فيظهر «المنتج غير موجود» رغم وجوده.
+  ///
+  /// والبحث يشمل **كل** المخزون — العادي والخاص والإلكتروني — لأن الملصق
+  /// الملصوق على القطعة لا يعرف في أي قسم وضعها صاحب المحل.
   Future<void> _processBarcode(String query) async {
-    // بعض الماسحات تُلحق سطراً جديداً أو محارف غير مطبوعة بالباركود،
-    // وهي تُفشل المطابقة التامة بلا سبب ظاهر.
-    final text = query.replaceAll(RegExp(r'\s'), '');
+    final text = BarcodeMatcher.normalize(query);
     if (text.isEmpty) return;
 
-    Product? product;
+    final all = ref.read(allProductsProvider).value ?? const <Product>[];
 
-    // 1) مطابقة تامة للباركود (قارئ الباركود أو كتابة يدوية)
-    final repo = ref.read(productRepositoryProvider);
-    product = await repo.getProductByBarcode(text);
+    // 1) مطابقة الباركود محلياً (تشمل الصيغ المتكافئة: أصفار بادئة،
+    //    UPC-A ⇄ EAN-13) — فورية بلا شبكة.
+    Product? product = BarcodeMatcher.find(all, text);
 
-    // 2) بحث بالاسم أو بجزء من الباركود داخل قائمة المخزون
+    // 2) الخادم: للمنتجات التي أُضيفت من جهاز آخر ولم تصل بعد.
     if (product == null) {
-      final products = ref.read(inventoryProvider).value ?? const <Product>[];
-      final lower = text.toLowerCase();
+      try {
+        product = await ref.read(productRepositoryProvider).getProductByBarcode(text);
+      } catch (e) {
+        // انقطاع الشبكة لا يمنع البيع: نُكمل بالبحث بالاسم.
+        debugPrint('_processBarcode: lookup failed -> $e');
+      }
+    }
 
-      final matches = products
-          .where((p) =>
-              p.name.toLowerCase().contains(lower) ||
-              p.barcode.toLowerCase().contains(lower))
-          .toList();
-
+    // 3) بحث بالاسم أو بجزء من الباركود (الكتابة اليدوية).
+    if (product == null) {
+      final matches = BarcodeMatcher.search(all, text);
       if (matches.length == 1) {
         product = matches.first;
       } else if (matches.length > 1) {
-        // نتائج متعدّدة: نترك الشبكة تعرضها ولا نضيف شيئاً عشوائياً.
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('${matches.length} منتجات مطابقة — اختر من القائمة بالأسفل')),
-          );
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('${matches.length} منتجات مطابقة — اختر من القائمة بالأسفل'),
+          ));
         }
         return;
       }
@@ -177,8 +184,8 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
       _barcodeController.clear();
       setState(() => _searchQuery = '');
     } else if (mounted) {
-      // نعرض ما قُرئ فعلاً: إن كان الرقم غير رقم الملصق فالمشكلة في
-      // قراءة الباركود لا في المخزون، وهذا يوفّر تخميناً طويلاً.
+      // نعرض ما قُرئ فعلاً: إن كان الرقم غير رقم الملصق فالمشكلة في قراءة
+      // الباركود لا في المخزون، وهذا يوفّر تخميناً طويلاً.
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text('لا يوجد منتج بالباركود «$text»'),
         backgroundColor: Colors.orange,
@@ -1148,14 +1155,18 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                 borderRadius: BorderRadius.circular(12),
                 child: IconButton(
                   icon: const Icon(Icons.qr_code_scanner, color: Color(0xFFA2829F)),
-                  tooltip: 'مسح متواصل بالكاميرا',
+                  tooltip: 'مسح بالكاميرا',
                   onPressed: () async {
                     // مسح متواصل: كل منتج يُمسح يدخل السلة مباشرة، والسلة
                     // تُزامَن آنياً مع بقية الأجهزة (الهاتف ↔ الحاسوب).
+                    // قراءة واحدة ثم تُغلق الكاميرا. كانت تُعاد فتحها
+                    // تلقائياً لمسح منتج آخر، وهو سلوك مزعج أمام الزبونة.
                     _isScannerOpen = true;
-                    // ماسح جوجل الرسمي: يُعاد فتحه بعد كل قراءة حتى الإلغاء.
-                    await c_dialog.scanBarcodeContinuous(context, _processBarcode);
+                    final code = await c_dialog.scanBarcodeOnce(context);
                     _isScannerOpen = false;
+                    if (code != null && code.isNotEmpty) {
+                      await _processBarcode(code);
+                    }
                     _refocusBarcodeField();
                   },
                 ),

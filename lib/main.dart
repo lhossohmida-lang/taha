@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ import 'core/theme/app_theme.dart';
 import 'features/auth/presentation/providers/auth_provider.dart';
 import 'firebase_options.dart';
 import 'shared/services/print_queue_service.dart';
+import 'shared/services/google_code_scanner.dart';
 import 'shared/widgets/app_lock_screen.dart';
 
 void main() async {
@@ -35,6 +37,9 @@ void main() async {
     debugPrint('Firebase initialization error: $e\n$stackTrace');
   }
   
+  // فحص توفّر ماسح جوجل في الخلفية، فلا يتأخّر أول مسح.
+  unawaited(GoogleCodeScanner.warmUp());
+
   runApp(
     const ProviderScope(
       child: TahaBoutiqueApp(),
