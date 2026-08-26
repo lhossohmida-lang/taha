@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../features/inventory/presentation/screens/inventory_screen.dart';
 import '../../features/inventory/presentation/screens/special_stock_screen.dart';
 import '../../features/inventory/presentation/screens/online_stock_screen.dart';
+import '../../features/inventory/presentation/screens/barcode_repair_screen.dart';
 import '../../features/inventory/presentation/screens/add_product_screen.dart';
 import '../../features/inventory/presentation/screens/image_migration_screen.dart';
 import '../../features/inventory/domain/models/product_model.dart';
@@ -132,6 +133,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/capital',
         builder: (context, state) =>
             const PinGate(sectionName: 'رأس المال', child: CapitalScreen()),
+      ),
+      GoRoute(
+        path: '/inventory/barcode-repair',
+        builder: (context, state) => const BarcodeRepairScreen(),
       ),
       GoRoute(
         path: '/inventory/online',

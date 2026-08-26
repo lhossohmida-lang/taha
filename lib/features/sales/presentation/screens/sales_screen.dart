@@ -196,6 +196,50 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     _refocusBarcodeField();
   }
 
+  /// يتحقّق أن الجلسة صالحة للبيع قبل تسجيله.
+  ///
+  /// بدون هذا كان البيع يُسجَّل باسم «unknown» أو على متجر فارغ حين لا
+  /// تكون بيانات المستخدم قد وصلت بعد، فلا يظهر في التقارير ولا في مبيعات
+  /// العامل — والبائع يرى «تمّت العملية بنجاح».
+  String? _saleBlockedReason() {
+    final storeId = ref.read(storeIdProvider);
+    if (storeId == null || storeId.trim().isEmpty) {
+      return 'لم تُحمَّل بيانات المحل بعد — انتظر لحظة ثم أعد المحاولة';
+    }
+    final uid = ref.read(currentUserProvider).value?.uid;
+    if (uid == null || uid.trim().isEmpty) {
+      return 'لم يُعرف المستخدم — أعد تسجيل الدخول';
+    }
+    return null;
+  }
+
+  /// معرّف البائع الحالي. يُستدعى بعد [_saleBlockedReason] فيكون مضموناً.
+  String get _cashierId => ref.read(currentUserProvider).value?.uid ?? '';
+
+  /// يُطلق كتابة متفائلة ويُبلغ بوضوح إن فشلت.
+  ///
+  /// الكتابة بلا انتظار مقصودة (السرعة أمام الزبونة)، لكن تركها بلا معالج
+  /// خطأ كان يبتلع الفشل: الفاتورة تختفي والبائع يظنّها سُجّلت.
+  void _fireWrite(Future<void> future, String what) {
+    future.catchError((Object error) {
+      debugPrint('sale write failed [$what] -> $error');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: Text('⚠ لم تُحفظ $what — أعد العملية. $error'),
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 10),
+          action: SnackBarAction(
+            label: 'حسناً',
+            textColor: Colors.white,
+            onPressed: () =>
+                ScaffoldMessenger.of(context).hideCurrentSnackBar(),
+          ),
+        ));
+    });
+  }
+
   /// إضافة منتج بالنقر على شبكة المنتجات.
   ///
   /// تفريغ خانة البحث هنا مقصود: ما دام فيها نصّ فإن Enter و Space يذهبان
@@ -224,6 +268,18 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
   Future<void> _startSale(String paymentMethod, {bool print = true, bool askCustomer = true}) async {
     final cart = ref.read(cartProvider);
     if (cart.isEmpty) return;
+
+    final blocked = _saleBlockedReason();
+    if (blocked != null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(blocked),
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 5),
+        ));
+      }
+      return;
+    }
 
     final subtotal = ref.read(cartProvider.notifier).totalAmount;
     final manualDiscount = ref.read(globalDiscountProvider);
@@ -602,13 +658,13 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
         tax: 0,
         paymentMethod: paymentMethod,
         timestamp: DateTime.now(),
-        cashierId: ref.read(currentUserProvider).value?.uid ?? 'unknown',
+        cashierId: _cashierId,
         customerId: customer?.id,
         customerName: customer?.name,
         customerIsVip: customer?.isVip ?? false,
       );
 
-      ref.read(salesRepositoryProvider).processSale(sale); // Optimistic UI: Don't await
+      _fireWrite(ref.read(salesRepositoryProvider).processSale(sale), 'الفاتورة');
 
       if (customer != null) {
         ref.read(customerRepositoryProvider).registerPurchase(
@@ -1289,7 +1345,8 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
           paidAmount: amountPaid,
           createdAt: DateTime.now(),
         );
-        ref.read(creditRepositoryProvider).createAccount(account); // Optimistic UI: Don't await
+        _fireWrite(ref.read(creditRepositoryProvider).createAccount(account),
+            'حساب الكريدي');
       } else {
         final storeId = ref.read(storeIdProvider) ?? '';
         FirebaseFirestore.instance
@@ -1303,7 +1360,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
         });
       }
 
-      final cashierId = ref.read(currentUserProvider).value?.uid ?? 'unknown';
+      final cashierId = _cashierId;
 
       final sale = Sale(
         id: const Uuid().v4(),
@@ -1319,7 +1376,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
         customerIsVip: customer?.isVip ?? selection.isVip,
         creditAccountId: finalAccountId,
       );
-      ref.read(salesRepositoryProvider).processSale(sale); // Optimistic UI: Don't await
+      _fireWrite(ref.read(salesRepositoryProvider).processSale(sale), 'الفاتورة');
 
       if (customer != null) {
         ref.read(customerRepositoryProvider).registerPurchase(
@@ -1394,7 +1451,8 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
         customerIsVip: customer?.isVip ?? selection.isVip,
       );
 
-      ref.read(reservationRepositoryProvider).createReservation(res); // Optimistic UI: Don't await
+      _fireWrite(ref.read(reservationRepositoryProvider).createReservation(res),
+          'الفارسمون');
 
       // وصل الحجز يُبنى من نفس بيانات الفاتورة حتى يحمل اسم المحل واسم الزبون.
       final voucher = Sale(
@@ -1405,7 +1463,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
         tax: 0,
         paymentMethod: 'فارسمون',
         timestamp: res.createdAt,
-        cashierId: ref.read(currentUserProvider).value?.uid ?? 'unknown',
+        cashierId: _cashierId,
         customerId: customer?.id,
         customerName: res.customerName,
         customerIsVip: res.customerIsVip,

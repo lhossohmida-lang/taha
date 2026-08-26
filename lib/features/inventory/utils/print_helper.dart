@@ -53,6 +53,40 @@ class PrintHelper {
     return mmToPt(modules * k * dotMm);
   }
 
+  /// عدد نقاط الطابعة لكل وحدة باركود — مقياس جودة القراءة.
+  ///
+  /// * 3 فأكثر: يُقرأ بسرعة ومن مسافة، ويتحمّل تمدّد الحبر الحراري.
+  /// * 2: يُطبع لكنه حدّي — أي تمدّد أو اهتزاز يمنع القراءة. هذا سبب
+  ///   «منتجات تُقرأ وأخرى لا تُقرأ أبداً»: الرموز الطويلة تسقط إلى 2.
+  /// * أقل من 2: خطوط ملتصقة لا تُقرأ إطلاقاً.
+  static int dotsPerModule({
+    required String data,
+    required double labelWidthMm,
+    required double dpi,
+  }) {
+    final modules = moduleCount(data);
+    if (modules <= 0) return 0;
+    final dotMm = 25.4 / dpi;
+    return (labelWidthMm / ((modules + 20) * dotMm)).floor();
+  }
+
+  /// أطول رمز رقمي يخرج بجودة [minDots] على هذا الملصق.
+  static int maxDigitsFor({
+    required double labelWidthMm,
+    required double dpi,
+    int minDots = 3,
+  }) {
+    var best = 0;
+    for (var n = 4; n <= 20; n++) {
+      final sample = '1' * n;
+      if (dotsPerModule(data: sample, labelWidthMm: labelWidthMm, dpi: dpi) >=
+          minDots) {
+        best = n;
+      }
+    }
+    return best;
+  }
+
   /// هل يخرج هذا الباركود مقروءاً على هذا الملصق؟
   ///
   /// أقل من نقطتين لكل وحدة = خطوط ملتصقة لا تُقرأ.
@@ -60,12 +94,16 @@ class PrintHelper {
     required String data,
     required double labelWidthMm,
     required double dpi,
-  }) {
-    final modules = moduleCount(data);
-    if (modules <= 0) return false;
-    final dotMm = 25.4 / dpi;
-    return labelWidthMm / ((modules + 20) * dotMm) >= 2.0;
-  }
+  }) =>
+      dotsPerModule(data: data, labelWidthMm: labelWidthMm, dpi: dpi) >= 2;
+
+  /// هل يُقرأ بسرعة ومن مسافة (لا مجرّد «يُطبع»)؟
+  static bool isFastToScan({
+    required String data,
+    required double labelWidthMm,
+    required double dpi,
+  }) =>
+      dotsPerModule(data: data, labelWidthMm: labelWidthMm, dpi: dpi) >= 3;
 
   /// مقاس الملصق الفعلي كما هو مضبوط في الإعدادات.
   ///
@@ -156,11 +194,14 @@ class PrintHelper {
                   overflow: pw.TextOverflow.clip,
                 ),
 
-                pw.SizedBox(height: 1),
+                pw.SizedBox(height: 0.5),
 
                 // الباركود بعرض مقرّب إلى نقاط الطابعة، وما تبقّى حوله
                 // منطقة صامتة. لا نمدّه ليملأ العرض: المدّ يجعل الوحدة
                 // كسراً من النقطة فتتفاوت سماكة الخطوط ولا يُقرأ الرمز.
+                //
+                // ويأخذ أكبر ارتفاع ممكن: كل مليمتر إضافي يعني أسطر مسح
+                // أكثر يجرّبها الماسح، وهذا ما يُنقذ الرموز الحدّية.
                 pw.Expanded(
                   child: pw.Center(
                     child: pw.SizedBox(
@@ -175,7 +216,7 @@ class PrintHelper {
                   ),
                 ),
 
-                pw.SizedBox(height: 0.5),
+                pw.SizedBox(height: 0.3),
 
                 pw.Text(
                   product.barcode,
@@ -188,7 +229,7 @@ class PrintHelper {
                 ),
 
                 if (settings.ticketShowPrice) ...[
-                  pw.SizedBox(height: 0.5),
+                  pw.SizedBox(height: 0.3),
                   pw.Text(
                     '${product.sellPrice.toStringAsFixed(2)} DA',
                     style: pw.TextStyle(

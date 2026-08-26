@@ -92,6 +92,58 @@ class _PrintTicketDialogState extends ConsumerState<_PrintTicketDialog> {
   }
 
   @override
+  /// تحذير قبل طباعة ملصق لن يُقرأ بالكاميرا.
+  ///
+  /// الطباعة نفسها تنجح، لكن الرمز الطويل يخرج بنقطتين لكل خط فيصير حدّياً
+  /// — يُهدر ملصقاً ووقتاً ثم يُكتشف عند البيع أنه لا يُقرأ.
+  Widget _quality() {
+    final settings = ref.watch(printSettingsProvider);
+    final dots = PrintHelper.dotsPerModule(
+      data: widget.product.barcode,
+      labelWidthMm: settings.ticketWidthMm,
+      dpi: settings.ticketDpi,
+    );
+
+    final Color color;
+    final String text;
+    final IconData icon;
+    if (dots >= 3) {
+      color = Colors.green;
+      icon = Icons.check_circle_outline;
+      text = 'جودة ممتازة ($dots نقاط/خط) — يُقرأ من أول لمحة';
+    } else if (dots == 2) {
+      color = Colors.orange;
+      icon = Icons.warning_amber_rounded;
+      text = 'رمز طويل: نقطتان/خط فقط — قد لا يُقرأ بالكاميرا. '
+          'استعمل «إصلاح الباركودات» من قائمة المخزون.';
+    } else {
+      color = Colors.red;
+      icon = Icons.error_outline;
+      text = 'الرمز أطول من أن يُطبع على هذا الملصق — لن يُقرأ إطلاقاً.';
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withOpacity(0.3)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: color, size: 16),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(text,
+                style: TextStyle(fontSize: 11, color: color, height: 1.4)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Row(
@@ -114,7 +166,9 @@ class _PrintTicketDialogState extends ConsumerState<_PrintTicketDialog> {
                 textAlign: TextAlign.center),
             Text(widget.product.barcode,
                 style: const TextStyle(fontSize: 11, color: Colors.grey)),
-            const SizedBox(height: 18),
+            const SizedBox(height: 10),
+            _quality(),
+            const SizedBox(height: 8),
             const Text('كم تيكت تريد طباعته؟', style: TextStyle(fontSize: 13)),
             const SizedBox(height: 10),
             Row(

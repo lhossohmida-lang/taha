@@ -230,6 +230,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                 case 'online':
                   context.push('/inventory/online');
                   break;
+                case 'barcode_repair':
+                  context.push('/inventory/barcode-repair');
+                  break;
                 case 'unpublish_all':
                   _unpublishAll();
                   break;
@@ -273,6 +276,17 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                     Icon(Icons.shopping_bag_outlined, size: 18),
                     SizedBox(width: 8),
                     Text('المخزون الإلكتروني'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'barcode_repair',
+                child: Row(
+                  children: [
+                    Icon(Icons.build_circle_outlined, size: 18, color: Color(0xFF00838F)),
+                    SizedBox(width: 8),
+                    Text('إصلاح الباركودات غير المقروءة',
+                        style: TextStyle(color: Color(0xFF00838F))),
                   ],
                 ),
               ),
