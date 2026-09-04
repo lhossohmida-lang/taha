@@ -6,6 +6,7 @@ import '../../../../core/constants/app_constants.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/widgets/glass_container.dart';
 import '../../../../shared/widgets/app_navigation_drawer.dart';
+import '../../../reports/presentation/screens/product_history_screen.dart';
 
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
@@ -192,17 +193,17 @@ class _SidebarItem extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       decoration: BoxDecoration(
-        color: isActive ? AppTheme.primaryColor.withValues(alpha: 0.15) : Colors.transparent,
+        color: isActive ? AppTheme.primary.withValues(alpha: 0.15) : Colors.transparent,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Material(
         color: Colors.transparent,
         child: ListTile(
-          leading: Icon(icon, color: isActive ? AppTheme.primaryColor : AppTheme.textSecondary, size: 22),
+          leading: Icon(icon, color: isActive ? AppTheme.primary : AppTheme.textSecondary, size: 22),
           title: Text(
             title,
             style: TextStyle(
-              color: isActive ? AppTheme.primaryColor : AppTheme.textSecondary,
+              color: isActive ? AppTheme.primary : AppTheme.textSecondary,
               fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
             ),
           ),
@@ -340,7 +341,10 @@ class _DashboardContent extends StatelessWidget {
             )
           ],
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 16),
+        // ── خانة البحث عن منتج في كل السجل ──────────────────────────────
+        _ProductSearchCard(),
+        const SizedBox(height: 20),
         // Quick Actions Row
         Row(
           children: [
@@ -581,7 +585,10 @@ class _MobileDashboard extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
+            // ── خانة البحث عن منتج في كل السجل ──────────────────────────
+            _ProductSearchCard(),
+            const SizedBox(height: 20),
             const Text('الإجراءات السريعة', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             const SizedBox(height: 12),
             GridView.count(
@@ -815,6 +822,64 @@ class _InvoiceItem extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ─── خانة البحث عن منتج في كل السجل ─────────────────────────────────────────
+
+/// خانة بحث تنقل إلى [ProductHistoryScreen] — تظهر في الداشبورد (موبايل + ديسكتوب).
+class _ProductSearchCard extends StatelessWidget {
+  const _ProductSearchCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      elevation: 1.5,
+      shadowColor: Colors.black26,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const ProductHistoryScreen()),
+        ),
+        child: Container(
+          height: 60,
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+                color: const Color(0xFFA2829F).withValues(alpha: 0.35)),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.manage_search,
+                  color: Color(0xFFA2829F), size: 28),
+              const SizedBox(width: 14),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      'ابحث عن منتج في كل السجل',
+                      style: TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.bold),
+                    ),
+                    Text(
+                      'بالباركود أو الكاميرا أو الاسم — كل الأوقات',
+                      style: TextStyle(fontSize: 11, color: Colors.grey),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_left,
+                  color: Colors.grey.shade400, size: 26),
+            ],
+          ),
+        ),
       ),
     );
   }

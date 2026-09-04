@@ -16,7 +16,6 @@ import '../../../../shared/utils/receipt_service.dart';
 import '../../../../shared/widgets/invoice_preview_dialog.dart';
 import '../../../settings/data/settings_repository.dart';
 import '../widgets/stat_cards_grid.dart';
-import 'product_history_screen.dart';
 
 class ReportsScreen extends ConsumerStatefulWidget {
   const ReportsScreen({super.key});
@@ -238,55 +237,6 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     _QuickChip(label: 'هذا الشهر', onTap: () => _setQuickRange('month')),
                     _QuickChip(label: 'هذه السنة', onTap: () => _setQuickRange('year')),
                   ],
-                ),
-              ),
-            ),
-
-            // خانة بحث كبيرة وواضحة عن منتج في كل السجل
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                child: Material(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  elevation: 1.5,
-                  shadowColor: Colors.black26,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const ProductHistoryScreen()),
-                    ),
-                    child: Container(
-                      height: 60,
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: const Color(0xFFA2829F).withOpacity(0.35)),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.manage_search,
-                              color: Color(0xFFA2829F), size: 28),
-                          const SizedBox(width: 14),
-                          const Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text('ابحث عن منتج في كل السجل',
-                                    style: TextStyle(
-                                        fontSize: 16, fontWeight: FontWeight.bold)),
-                                Text('بالباركود أو الكاميرا أو الاسم — كل الأوقات',
-                                    style: TextStyle(fontSize: 11, color: Colors.grey)),
-                              ],
-                            ),
-                          ),
-                          Icon(Icons.chevron_left,
-                              color: Colors.grey.shade400, size: 26),
-                        ],
-                      ),
-                    ),
-                  ),
                 ),
               ),
             ),
