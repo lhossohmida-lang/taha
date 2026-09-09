@@ -342,8 +342,14 @@ class _DashboardContent extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 16),
-        // ── خانة البحث عن منتج في كل السجل ──────────────────────────────
-        _ProductSearchCard(),
+        // ── خانتا البحث والإرجاع — تظهران جنباً إلى جنب في الداشبورد ──────
+        Row(
+          children: [
+            Expanded(child: _ProductSearchCard()),
+            const SizedBox(width: 12),
+            Expanded(child: _ReturnProductCard()),
+          ],
+        ),
         const SizedBox(height: 20),
         // Quick Actions Row
         Row(
@@ -586,8 +592,14 @@ class _MobileDashboard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            // ── خانة البحث عن منتج في كل السجل ──────────────────────────
-            _ProductSearchCard(),
+            // ── خانتا البحث والإرجاع ──────────────────────────────────────
+            Row(
+              children: [
+                Expanded(child: _ProductSearchCard()),
+                const SizedBox(width: 10),
+                Expanded(child: _ReturnProductCard()),
+              ],
+            ),
             const SizedBox(height: 20),
             const Text('الإجراءات السريعة', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             const SizedBox(height: 12),
@@ -827,7 +839,7 @@ class _InvoiceItem extends StatelessWidget {
   }
 }
 
-// ─── خانة البحث عن منتج في كل السجل ─────────────────────────────────────────
+// ─── خانتا البحث والإرجاع ────────────────────────────────────────────────────
 
 /// خانة بحث تنقل إلى [ProductHistoryScreen] — تظهر في الداشبورد (موبايل + ديسكتوب).
 class _ProductSearchCard extends StatelessWidget {
@@ -870,6 +882,72 @@ class _ProductSearchCard extends StatelessWidget {
                     ),
                     Text(
                       'بالباركود أو الكاميرا أو الاسم — كل الأوقات',
+                      style: TextStyle(fontSize: 11, color: Colors.grey),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_left,
+                  color: Colors.grey.shade400, size: 26),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─── خانة إرجاع منتج ──────────────────────────────────────────────────────────
+
+/// خانة الإرجاع تنقل إلى [ProductHistoryScreen] — تظهر في الداشبورد
+/// كخانة مستقلة تماماً بجانب خانة البحث.
+class _ReturnProductCard extends StatelessWidget {
+  const _ReturnProductCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      elevation: 1.5,
+      shadowColor: Colors.black26,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const ProductHistoryScreen()),
+        ),
+        child: Container(
+          height: 60,
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+                color: Colors.orange.withValues(alpha: 0.45)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: Colors.orange.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.assignment_return_outlined,
+                    color: Colors.orange, size: 22),
+              ),
+              const SizedBox(width: 14),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      'إرجاع منتج',
+                      style: TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.bold),
+                    ),
+                    Text(
+                      'ابحث عن الفاتورة ثم أرجع المنتج أو استبدله',
                       style: TextStyle(fontSize: 11, color: Colors.grey),
                     ),
                   ],

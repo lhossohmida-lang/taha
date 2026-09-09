@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/auth/data/auth_repository.dart';
 import '../../features/orders/presentation/providers/orders_provider.dart';
+import '../../features/reports/presentation/screens/product_history_screen.dart';
 
 class AppNavigationDrawer extends ConsumerWidget {
   const AppNavigationDrawer({super.key});
@@ -11,7 +12,23 @@ class AppNavigationDrawer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final location = GoRouterState.of(context).uri.toString();
-    final user = ref.watch(currentUserProvider).value;
+    final userAsync = ref.watch(currentUserProvider);
+
+    if (userAsync.hasError) {
+      return Drawer(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Text(
+              'تعذّر تحميل صلاحيات الحساب.\n${userAsync.error}',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      );
+    }
+
+    final user = userAsync.value;
 
     if (user == null) {
       return const Drawer(child: Center(child: CircularProgressIndicator()));
@@ -48,12 +65,30 @@ class AppNavigationDrawer extends ConsumerWidget {
                         child: Image.asset(
                           'assets/images/logo_bg2.png',
                           height: 80,
-                          errorBuilder: (context, error, stackTrace) => const Icon(Icons.storefront, size: 64, color: Colors.white),
+                          errorBuilder: (context, error, stackTrace) =>
+                              const Icon(
+                                Icons.storefront,
+                                size: 64,
+                                color: Colors.white,
+                              ),
                         ),
                       ),
                       const SizedBox(height: 8),
-                      const Text('Taha Boutique', style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
-                      Text(user.name, style: const TextStyle(color: Colors.white70, fontSize: 14)),
+                      const Text(
+                        'Taha Boutique',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      Text(
+                        user.name,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 14,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -75,6 +110,20 @@ class AppNavigationDrawer extends ConsumerWidget {
                     onTap: () {
                       Navigator.pop(context);
                       context.go('/sales');
+                    },
+                  ),
+                if (canSee('/sales'))
+                  _DrawerItem(
+                    icon: Icons.assignment_return_outlined,
+                    title: 'إرجاع منتج',
+                    isSelected: false,
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const ProductHistoryScreen(),
+                        ),
+                      );
                     },
                   ),
                 if (canSee('/inventory'))
@@ -175,19 +224,23 @@ class AppNavigationDrawer extends ConsumerWidget {
             ),
           ),
           const Divider(height: 1),
-          _DrawerItem(
-            icon: Icons.settings,
-            title: 'الإعدادات',
-            isSelected: location.startsWith('/settings'),
-            onTap: () {
-              Navigator.pop(context);
-              context.go('/settings');
-            },
-          ),
+          if (canSee('/settings'))
+            _DrawerItem(
+              icon: Icons.settings,
+              title: 'الإعدادات',
+              isSelected: location.startsWith('/settings'),
+              onTap: () {
+                Navigator.pop(context);
+                context.go('/settings');
+              },
+            ),
           const Divider(height: 1),
           ListTile(
             leading: const Icon(Icons.logout, color: Colors.red),
-            title: const Text('تسجيل الخروج', style: TextStyle(color: Colors.red)),
+            title: const Text(
+              'تسجيل الخروج',
+              style: TextStyle(color: Colors.red),
+            ),
             onTap: () async {
               Navigator.pop(context);
               await ref.read(authRepositoryProvider).signOut();
@@ -220,7 +273,12 @@ class _DrawerItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListTile(
-      leading: Icon(icon, color: isSelected ? Theme.of(context).colorScheme.primary : Colors.grey[700]),
+      leading: Icon(
+        icon,
+        color: isSelected
+            ? Theme.of(context).colorScheme.primary
+            : Colors.grey[700],
+      ),
       title: Row(
         children: [
           Expanded(
@@ -228,7 +286,9 @@ class _DrawerItem extends StatelessWidget {
               title,
               style: TextStyle(
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                color: isSelected ? Theme.of(context).colorScheme.primary : Colors.black87,
+                color: isSelected
+                    ? Theme.of(context).colorScheme.primary
+                    : Colors.black87,
               ),
             ),
           ),
@@ -242,13 +302,18 @@ class _DrawerItem extends StatelessWidget {
               child: Text(
                 '$badgeCount',
                 style: const TextStyle(
-                    color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
         ],
       ),
       selected: isSelected,
-      selectedTileColor: Theme.of(context).colorScheme.primaryContainer.withOpacity(0.3),
+      selectedTileColor: Theme.of(
+        context,
+      ).colorScheme.primaryContainer.withOpacity(0.3),
       onTap: onTap,
     );
   }

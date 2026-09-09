@@ -28,6 +28,21 @@ service cloud.firestore {
       allow read, write: if request.auth != null && belongsToStore(request.auth.uid, storeId);
     }
 
+    // قاعدة خاصة: كل مستخدم يستطيع قراءة بياناته الخاصة من متجر صاحبه.
+    //
+    // القاعدة العامة stores/{storeId}/{document=**} تعتمد على belongsToStore()
+    // التي تستخدم exists() للتحقق من وجود المستخدم — وهذا يُنشئ circular read
+    // عندما يحاول الموظف قراءة وثيقته نفسها (stores/A/users/E تتحقق من
+    // exists(stores/A/users/E) وهو نفس المستند ← يُرجع false دائماً ← رفض).
+    // هذه القاعدة الأكثر تخصصاً تحلّ هذه المشكلة تماماً.
+    // قاعدة خاصة: كل مستخدم يستطيع قراءة بياناته الخاصة من متجر صاحبه.
+    match /stores/{storeId}/users/{userId} {
+      allow read: if request.auth != null && (
+        request.auth.uid == userId || belongsToStore(request.auth.uid, storeId)
+      );
+      allow write: if request.auth != null && belongsToStore(request.auth.uid, storeId);
+    }
+
     // الكتالوج العام — يقرأه أي زائر، ولا يكتبه إلا أصحاب المتجر.
     // لا يحوي سعر شراء ولا مورّداً ولا باركود (انظر Product.toPublicMap).
     match /publicCatalog/{storeId}/products/{productId} {
@@ -59,7 +74,9 @@ service cloud.firestore {
 
     function belongsToStore(uid, storeId) {
       return uid == storeId ||
-        exists(/databases/$(database)/documents/stores/$(storeId)/users/$(uid));
+        exists(/databases/$(database)/documents/stores/$(storeId)/users/$(uid)) ||
+        (exists(/databases/$(database)/documents/user_store_map/$(uid)) &&
+         get(/databases/$(database)/documents/user_store_map/$(uid)).data.storeId == storeId);
     }
 
     function isValidOrder(d) {

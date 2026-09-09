@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../services/google_code_scanner.dart';
+import '../utils/barcode_matcher.dart';
 
 // ─── الصيغ المقبولة ───────────────────────────────────────────────────────────
 
@@ -25,9 +26,7 @@ const List<BarcodeFormat> kShopBarcodeFormats = [
 
 /// يحوّل الأرقام العربية-الهندية (٠١٢٣...) إلى لاتينية (0123...).
 String _normalizeDigits(String raw) {
-  return raw.replaceAllMapped(RegExp(r'[٠-٩]'), (m) {
-    return String.fromCharCode(m.group(0)!.codeUnitAt(0) - 0x0660 + 0x0030);
-  });
+  return BarcodeMatcher.normalize(raw);
 }
 
 /// يتحقق من صحة الباركود: صيغ البقالة الشائعة أو Code-128 أحرف عامة.
@@ -35,7 +34,9 @@ bool _isValidBarcode(String code) {
   final normalized = _normalizeDigits(code).trim();
   if (normalized.isEmpty) return false;
   // EAN-8, EAN-13, UPC-A (12), UPC-E (6-8)
-  final isNumeric = RegExp(r'^\d{6,18}$').hasMatch(normalized);
+  // Accept short numeric results too: the POS will resolve a unique barcode
+  // prefix when the label was cut off at its edge.
+  final isNumeric = RegExp(r'^\d{3,18}$').hasMatch(normalized);
   // Code-128 / Code-39 / QR
   final isAlphanumeric = normalized.length >= 3 && normalized.length <= 60;
   return isNumeric || isAlphanumeric;
@@ -263,14 +264,20 @@ class _BarcodeScannerDialogState extends State<BarcodeScannerDialog>
                       color: const Color(0xFFA2829F).withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: const Icon(Icons.qr_code_scanner,
-                        color: Color(0xFFA2829F), size: 22),
+                    child: const Icon(
+                      Icons.qr_code_scanner,
+                      color: Color(0xFFA2829F),
+                      size: 22,
+                    ),
                   ),
                   const SizedBox(width: 12),
                   const Expanded(
                     child: Text(
                       'مسح الباركود',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                   IconButton(
@@ -308,7 +315,10 @@ class _BarcodeScannerDialogState extends State<BarcodeScannerDialog>
                         children: [
                           Icon(Icons.camera_alt_outlined, size: 18),
                           SizedBox(width: 6),
-                          Text('كاميرا', style: TextStyle(fontWeight: FontWeight.bold)),
+                          Text(
+                            'كاميرا',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
                         ],
                       ),
                     ),
@@ -318,7 +328,10 @@ class _BarcodeScannerDialogState extends State<BarcodeScannerDialog>
                         children: [
                           Icon(Icons.keyboard_outlined, size: 18),
                           SizedBox(width: 6),
-                          Text('يدوي', style: TextStyle(fontWeight: FontWeight.bold)),
+                          Text(
+                            'يدوي',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
                         ],
                       ),
                     ),
@@ -333,10 +346,7 @@ class _BarcodeScannerDialogState extends State<BarcodeScannerDialog>
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                 child: TabBarView(
                   controller: _tabController,
-                  children: [
-                    _buildCameraTab(),
-                    _buildManualTab(),
-                  ],
+                  children: [_buildCameraTab(), _buildManualTab()],
                 ),
               ),
             ),
@@ -385,8 +395,11 @@ class _BarcodeScannerDialogState extends State<BarcodeScannerDialog>
 
       case _CameraState.error:
         return _buildStateBox(
-          icon: const Icon(Icons.videocam_off_outlined,
-              size: 48, color: Colors.grey),
+          icon: const Icon(
+            Icons.videocam_off_outlined,
+            size: 48,
+            color: Colors.grey,
+          ),
           message: 'تعذّر فتح الكاميرا\n$_cameraError',
           action: TextButton.icon(
             onPressed: _retryCamera,
@@ -398,8 +411,11 @@ class _BarcodeScannerDialogState extends State<BarcodeScannerDialog>
       case _CameraState.ready:
         if (_cameraController == null) {
           return _buildStateBox(
-            icon: const Icon(Icons.videocam_off_outlined,
-                size: 48, color: Colors.grey),
+            icon: const Icon(
+              Icons.videocam_off_outlined,
+              size: 48,
+              color: Colors.grey,
+            ),
             message: 'الكاميرا غير متاحة',
             action: TextButton.icon(
               onPressed: _retryCamera,
@@ -416,8 +432,11 @@ class _BarcodeScannerDialogState extends State<BarcodeScannerDialog>
               controller: _cameraController!,
               onDetect: _handleDetect,
               errorBuilder: (context, error) => _buildStateBox(
-                icon: const Icon(Icons.videocam_off_outlined,
-                    size: 48, color: Colors.grey),
+                icon: const Icon(
+                  Icons.videocam_off_outlined,
+                  size: 48,
+                  color: Colors.grey,
+                ),
                 message: 'خطأ في الكاميرا: ${error.errorCode.name}',
                 action: TextButton.icon(
                   onPressed: _retryCamera,
@@ -428,11 +447,7 @@ class _BarcodeScannerDialogState extends State<BarcodeScannerDialog>
             ),
 
             // طبقة تعتيم على الحواف
-            IgnorePointer(
-              child: CustomPaint(
-                painter: _ScanOverlayPainter(),
-              ),
-            ),
+            IgnorePointer(child: CustomPaint(painter: _ScanOverlayPainter())),
 
             // إطار توجيه
             IgnorePointer(
@@ -509,8 +524,11 @@ class _BarcodeScannerDialogState extends State<BarcodeScannerDialog>
                   onTap: () => _cameraController?.switchCamera(),
                   child: const Padding(
                     padding: EdgeInsets.all(8),
-                    child: Icon(Icons.cameraswitch_outlined,
-                        color: Colors.white, size: 20),
+                    child: Icon(
+                      Icons.cameraswitch_outlined,
+                      color: Colors.white,
+                      size: 20,
+                    ),
                   ),
                 ),
               ),
@@ -541,10 +559,7 @@ class _BarcodeScannerDialogState extends State<BarcodeScannerDialog>
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 13, color: Colors.grey),
             ),
-            if (action != null) ...[
-              const SizedBox(height: 12),
-              action,
-            ],
+            if (action != null) ...[const SizedBox(height: 12), action],
           ],
         ),
       ),
@@ -563,12 +578,16 @@ class _BarcodeScannerDialogState extends State<BarcodeScannerDialog>
             color: const Color(0xFFA2829F).withValues(alpha: 0.06),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-                color: const Color(0xFFA2829F).withValues(alpha: 0.2)),
+              color: const Color(0xFFA2829F).withValues(alpha: 0.2),
+            ),
           ),
           child: Column(
             children: [
-              const Icon(Icons.keyboard_outlined,
-                  color: Color(0xFFA2829F), size: 40),
+              const Icon(
+                Icons.keyboard_outlined,
+                color: Color(0xFFA2829F),
+                size: 40,
+              ),
               const SizedBox(height: 12),
               const Text(
                 'أدخل رقم الباركود يدوياً',
@@ -586,29 +605,35 @@ class _BarcodeScannerDialogState extends State<BarcodeScannerDialog>
                 keyboardType: TextInputType.number,
                 textInputAction: TextInputAction.done,
                 style: const TextStyle(
-                    fontSize: 20, fontWeight: FontWeight.bold, letterSpacing: 3),
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 3,
+                ),
                 textAlign: TextAlign.center,
                 inputFormatters: [
-                  FilteringTextInputFormatter.allow(
-                      RegExp(r'[\d٠-٩]')),
+                  FilteringTextInputFormatter.allow(RegExp(r'[\d٠-٩]')),
                 ],
                 decoration: InputDecoration(
                   hintText: '000000000000',
                   hintStyle: TextStyle(
-                      color: Colors.grey.shade300,
-                      letterSpacing: 3,
-                      fontSize: 20),
+                    color: Colors.grey.shade300,
+                    letterSpacing: 3,
+                    fontSize: 20,
+                  ),
                   filled: true,
                   fillColor: Colors.white,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                     borderSide: BorderSide(
-                        color: const Color(0xFFA2829F).withOpacity(0.4)),
+                      color: const Color(0xFFA2829F).withOpacity(0.4),
+                    ),
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
-                    borderSide:
-                        const BorderSide(color: Color(0xFFA2829F), width: 2),
+                    borderSide: const BorderSide(
+                      color: Color(0xFFA2829F),
+                      width: 2,
+                    ),
                   ),
                   suffixIcon: ValueListenableBuilder<TextEditingValue>(
                     valueListenable: _manualController,
@@ -635,13 +660,15 @@ class _BarcodeScannerDialogState extends State<BarcodeScannerDialog>
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
                   onPressed: _submitManual,
                   icon: const Icon(Icons.check_circle_outline),
-                  label: const Text('تأكيد',
-                      style: TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.bold)),
+                  label: const Text(
+                    'تأكيد',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
                 ),
               ),
             ],
@@ -671,7 +698,10 @@ class _ScanOverlayPainter extends CustomPainter {
     const scanW = 240.0;
     const scanH = 120.0;
     final scanRect = Rect.fromCenter(
-        center: center, width: scanW, height: scanH);
+      center: center,
+      width: scanW,
+      height: scanH,
+    );
     final fullRect = Rect.fromLTWH(0, 0, size.width, size.height);
     // رسم التعتيم حول إطار المسح
     final path = Path()

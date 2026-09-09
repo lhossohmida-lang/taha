@@ -8,8 +8,10 @@ class UserModel {
   final List<String> allowedScreens; // e.g., ['/sales', '/inventory']
   final double salary;
   final String salaryType; // 'daily' or 'monthly'
-  final double withdrawnAmount; // The amount withdrawn (expenses/advances) by this employee
+  final double
+  withdrawnAmount; // The amount withdrawn (expenses/advances) by this employee
   final DateTime createdAt;
+
   /// معرّف المتجر الذي ينتمي إليه هذا المستخدم.
   /// - Admin: storeId = uid الخاص به
   /// - Employee: storeId = uid الأدمن الذي أنشأ هذا الموظف
@@ -64,18 +66,39 @@ class UserModel {
   bool worksAt(String day, String period) => shifts.contains('${day}_$period');
 
   factory UserModel.fromMap(Map<String, dynamic> map, String id) {
+    final rawAllowed = map['allowedScreens'];
+    final allowed = rawAllowed is List
+        ? rawAllowed
+              .whereType<Object>()
+              .map((screen) {
+                final value = screen.toString().trim();
+                if (value.isEmpty) return '';
+                return value.startsWith('/') ? value : '/$value';
+              })
+              .where((screen) => screen.isNotEmpty)
+              .toSet()
+              .toList()
+        : const <String>[];
+
     return UserModel(
       uid: id,
       email: map['email'] ?? '',
       name: map['name'] ?? '',
       role: map['role'] ?? 'employee',
-      allowedScreens: List<String>.from(map['allowedScreens'] ?? []),
+      allowedScreens: allowed,
       salary: (map['salary'] ?? 0.0).toDouble(),
       salaryType: map['salaryType'] ?? 'monthly',
       withdrawnAmount: (map['withdrawnAmount'] ?? 0.0).toDouble(),
-      createdAt: map['createdAt'] != null ? DateTime.parse(map['createdAt']) : DateTime.now(),
+      createdAt: _parseDate(map['createdAt']),
       storeId: map['storeId'] ?? id, // fallback: storeId = uid (admin case)
       shifts: List<String>.from(map['shifts'] ?? const []),
     );
+  }
+
+  static DateTime _parseDate(dynamic value) {
+    if (value == null) return DateTime.now();
+    if (value is Timestamp) return value.toDate();
+    if (value is String) return DateTime.tryParse(value) ?? DateTime.now();
+    return DateTime.now();
   }
 }

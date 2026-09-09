@@ -14,8 +14,6 @@ final currentUserProvider = StreamProvider<UserModel?>((ref) {
   return authState.when(
     data: (user) {
       if (user != null) {
-        // Also ensure they are registered in our firestore users collection if this is their first time
-        repo.checkAndSetupFirstAdmin();
         return repo.streamUserData(user.uid);
       }
       return Stream.value(null);

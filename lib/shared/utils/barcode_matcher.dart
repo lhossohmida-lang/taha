@@ -14,13 +14,53 @@ import '../../features/inventory/domain/models/product_model.dart';
 class BarcodeMatcher {
   /// يزيل الفراغات ومحارف التحكّم غير المطبوعة.
   static String normalize(String raw) {
+    const layoutDigits = <String, String>{
+      '&': '1',
+      'é': '2',
+      '"': '3',
+      "'": '4',
+      '(': '5',
+      '-': '6',
+      'è': '7',
+      '_': '8',
+      'ç': '9',
+      'à': '0',
+    };
+    // Only translate the French/Arabic number-row symbols when the whole
+    // input looks numeric. A real Code-39 value such as ABC-123 must keep
+    // its hyphen.
+    final shouldConvertLayout =
+        raw.runes.any(
+          (rune) => layoutDigits.containsKey(String.fromCharCode(rune)),
+        ) &&
+        raw.runes.every((rune) {
+          final ch = String.fromCharCode(rune);
+          return layoutDigits.containsKey(ch) ||
+              (rune >= 0x30 && rune <= 0x39) ||
+              (rune >= 0x0660 && rune <= 0x0669) ||
+              (rune >= 0x06F0 && rune <= 0x06F9) ||
+              ch.trim().isEmpty ||
+              rune < 0x20 ||
+              rune == 0x7F;
+        });
+
     final buffer = StringBuffer();
     for (final rune in raw.runes) {
       // نتجاهل محارف التحكّم (< 0x20) و DEL ومحارف الاتجاه الخفيّة.
       if (rune < 0x20 || rune == 0x7F) continue;
       if (rune >= 0x200B && rune <= 0x200F) continue;
       if (rune == 0xFEFF) continue;
-      final ch = String.fromCharCode(rune);
+      var ch = String.fromCharCode(rune);
+      // USB barcode scanners send the physical key value. With an Arabic or
+      // French AZERTY layout, the number row can therefore arrive as
+      // `&é"'(-è_çà` instead of `1234567890`. Barcodes are numeric data, so
+      // always convert those layout characters back to their digits.
+      if (shouldConvertLayout) ch = layoutDigits[ch] ?? ch;
+      if (rune >= 0x0660 && rune <= 0x0669) {
+        ch = String.fromCharCode(rune - 0x0660 + 0x30);
+      } else if (rune >= 0x06F0 && rune <= 0x06F9) {
+        ch = String.fromCharCode(rune - 0x06F0 + 0x30);
+      }
       if (ch.trim().isEmpty) continue;
       buffer.write(ch);
     }
@@ -88,9 +128,31 @@ class BarcodeMatcher {
     final q = normalize(query).toLowerCase();
     if (q.isEmpty) return const [];
     return products
-        .where((p) =>
-            p.name.toLowerCase().contains(q) ||
-            p.barcode.toLowerCase().contains(q))
+        .where(
+          (p) =>
+              p.name.toLowerCase().contains(q) ||
+              p.barcode.toLowerCase().contains(q),
+        )
+        .toList();
+  }
+
+  /// Finds products whose barcode starts with a partially read code.
+  ///
+  /// A label cut off at the edge can still yield the first few digits. Only
+  /// the barcode is considered here (never the product name), so a unique
+  /// prefix can safely be added to the cart automatically.
+  static List<Product> searchBarcodePrefix(
+    Iterable<Product> products,
+    String query,
+  ) {
+    final prefix = normalize(query).toLowerCase();
+    if (prefix.length < 3) return const [];
+    return products
+        .where(
+          (p) => variants(
+            p.barcode,
+          ).any((variant) => variant.toLowerCase().startsWith(prefix)),
+        )
         .toList();
   }
 }

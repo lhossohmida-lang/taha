@@ -41,24 +41,59 @@ class AuthRepository {
   }
 
   Stream<UserModel?> streamUserData(String uid) async* {
-    // الخطوة 1: نحدد storeId أولاً
-    // نبحث في stores/{uid}/users/{uid} أولاً (Admin)
-    final adminDoc = await _storeUsers(uid).doc(uid).get();
-    if (adminDoc.exists) {
-      yield* _storeUsers(uid).doc(uid).snapshots().map((doc) {
+    // الخطوة 1: user_store_map هي المرجع الأول — تعمل للأدمن والموظف معاً.
+    // نبدأ بها أولاً قبل أي شيء آخر.
+    final metaDoc = await _firestore
+        .collection('user_store_map')
+        .doc(uid)
+        .get();
+    if (metaDoc.exists) {
+      final data = metaDoc.data() as Map<String, dynamic>;
+      final storeId = (data['storeId'] as String?) ?? uid;
+      yield* _storeUsers(storeId).doc(uid).snapshots().map((doc) {
         if (doc.exists) {
-          return UserModel.fromMap(doc.data() as Map<String, dynamic>, uid);
+          final map = doc.data() as Map<String, dynamic>;
+          // user_store_map is the authoritative link for employees.  Older
+          // employee documents can contain a missing or stale storeId; using
+          // it here would make the employee read a different store's
+          // products (or an empty store) even though authentication succeeds.
+          return UserModel.fromMap({...map, 'storeId': storeId}, uid);
         }
         return null;
       });
       return;
     }
 
-    // إذا لم يكن أدمن، نبحث في الـ meta collection للعثور على storeId الخاص به
-    final metaDoc = await _firestore.collection('user_store_map').doc(uid).get();
-    if (metaDoc.exists) {
-      final storeId = (metaDoc.data() as Map<String, dynamic>)['storeId'] as String;
+    // لا يوجد user_store_map → هذا مستخدم أدمن جديد أو حساب قديم.
+    // نحاول الإعداد التلقائي للأدمن مع تجاهل أي خطأ (Firestore permissions).
+    try {
+      await checkAndSetupFirstAdmin();
+    } catch (_) {
+      // إذا فشل الإعداد (مثلاً موظف بدون خريطة)، نكمل دون توقف.
+    }
+
+    // نعيد قراءة user_store_map بعد الإعداد — قد يكون أُنشئ الآن.
+    final metaDocAfter = await _firestore
+        .collection('user_store_map')
+        .doc(uid)
+        .get();
+    if (metaDocAfter.exists) {
+      final data = metaDocAfter.data() as Map<String, dynamic>;
+      final storeId = (data['storeId'] as String?) ?? uid;
       yield* _storeUsers(storeId).doc(uid).snapshots().map((doc) {
+        if (doc.exists) {
+          final map = doc.data() as Map<String, dynamic>;
+          return UserModel.fromMap({...map, 'storeId': storeId}, uid);
+        }
+        return null;
+      });
+      return;
+    }
+
+    // حلّ احتياطي للحسابات القديمة جداً التي لا تملك user_store_map.
+    final adminDoc = await _storeUsers(uid).doc(uid).get();
+    if (adminDoc.exists) {
+      yield* _storeUsers(uid).doc(uid).snapshots().map((doc) {
         if (doc.exists) {
           return UserModel.fromMap(doc.data() as Map<String, dynamic>, uid);
         }
@@ -145,10 +180,10 @@ class AuthRepository {
       // يُكتب شيء، فلا يبقى عامل بلا خريطة متجر ولا خريطة بلا عامل.
       final batch = _firestore.batch();
       batch.set(_storeUsers(adminStoreId).doc(employeeUid), employee.toMap());
-      batch.set(
-        _firestore.collection('user_store_map').doc(employeeUid),
-        {'storeId': adminStoreId, 'role': 'employee'},
-      );
+      batch.set(_firestore.collection('user_store_map').doc(employeeUid), {
+        'storeId': adminStoreId,
+        'role': 'employee',
+      });
       await batch.commit();
     } on FirebaseAuthException catch (e) {
       throw Exception(_authErrorMessage(e));
@@ -215,7 +250,10 @@ class AuthRepository {
     final uid = currentUser.uid;
 
     // تحقق أولاً: هل هو موظف في متجر آخر؟
-    final metaDoc = await _firestore.collection('user_store_map').doc(uid).get();
+    final metaDoc = await _firestore
+        .collection('user_store_map')
+        .doc(uid)
+        .get();
     if (metaDoc.exists) {
       // هو موظف - لا تنشئ له متجراً جديداً
       return;

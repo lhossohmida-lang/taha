@@ -5,18 +5,22 @@ import 'package:taha_boutique/shared/utils/barcode_matcher.dart';
 /// «المنتج غير موجود» رغم وجوده كان سببه المطابقة الحرفية وحدها:
 /// الماسحات تُلحق محارف خفيّة، وML Kit يبدّل بين UPC-A و EAN-13.
 void main() {
-  Product p(String id, String barcode, {bool special = false, bool online = false}) =>
-      Product(
-        id: id,
-        name: 'منتج $id',
-        barcode: barcode,
-        purchasePrice: 500,
-        sellPrice: 1000,
-        quantity: 5,
-        minQuantity: 1,
-        specialStock: special,
-        onlineStock: online,
-      );
+  Product p(
+    String id,
+    String barcode, {
+    bool special = false,
+    bool online = false,
+  }) => Product(
+    id: id,
+    name: 'منتج $id',
+    barcode: barcode,
+    purchasePrice: 500,
+    sellPrice: 1000,
+    quantity: 5,
+    minQuantity: 1,
+    specialStock: special,
+    onlineStock: online,
+  );
 
   group('التنظيف', () {
     test('يزيل السطر الجديد والمسافات التي تُلحقها الماسحات', () {
@@ -33,6 +37,11 @@ void main() {
     test('لا يمسّ الرمز السليم', () {
       expect(BarcodeMatcher.normalize('61301234'), '61301234');
       expect(BarcodeMatcher.normalize('ABC-123'), 'ABC-123');
+    });
+
+    test('يحوّل تخطيط لوحة المفاتيح العربية/الفرنسية إلى أرقام', () {
+      expect(BarcodeMatcher.normalize('&é"\'(-è_çà'), '1234567890');
+      expect(BarcodeMatcher.normalize('٠١٢٣٤٥٦٧٨٩'), '0123456789');
     });
   });
 
@@ -94,6 +103,18 @@ void main() {
 
     test('يتجاهل المنتجات بلا باركود', () {
       expect(BarcodeMatcher.find([p('x', '')], '61301234'), isNull);
+    });
+
+    test('يجد مطابقة وحيدة من بداية باركود ناقص', () {
+      expect(
+        BarcodeMatcher.searchBarcodePrefix(products, '6130').map((p) => p.id),
+        ['a'],
+      );
+    });
+
+    test('لا يختار تلقائياً إذا كانت بداية الباركود مشتركة', () {
+      final list = [p('a', '61301234'), p('b', '61309999')];
+      expect(BarcodeMatcher.searchBarcodePrefix(list, '6130'), hasLength(2));
     });
   });
 }

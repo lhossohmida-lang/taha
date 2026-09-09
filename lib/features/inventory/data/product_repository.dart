@@ -30,6 +30,7 @@ class ProductRepository {
       _firestore.collection('stores').doc(storeId).collection('orphanImages');
 
   Stream<List<Product>> watchProducts() {
+    if (storeId.isEmpty) return Stream.value([]);
     return _products.snapshots().map((snapshot) {
       return snapshot.docs.map((doc) => Product.fromFirestore(doc)).toList();
     });
