@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../domain/models/user_model.dart';
 
@@ -124,7 +125,10 @@ class AuthRepository {
   /// كثيرة (رمز العامل قد لا يكون جاهزاً بعد، ونسخة Firestore ثانية على
   /// نفس الجهاز). قاعدة `user_store_map` الآن تسمح لصاحب المحل بإنشاء
   /// خريطة عامله الجديد فقط.
-  Future<void> createEmployeeAccount({
+  ///
+  /// إن كان للبريد حساب سابق (عامل حُذف ثم أُضيف من جديد) نُعيد ربطه بالمحل
+  /// بشرط أن تكون كلمة المرور صحيحة، ونعيد `true`.
+  Future<bool> createEmployeeAccount({
     required String email,
     required String password,
     required String name,
@@ -143,6 +147,8 @@ class AuthRepository {
     final appName = 'EmployeeSignup_${DateTime.now().microsecondsSinceEpoch}';
 
     FirebaseApp? secondaryApp;
+    // الحساب الذي أنشأناه الآن — وحده الذي يُحذف عند الفشل. الحساب القديم
+    // لا يُمسّ أبداً.
     User? createdUser;
 
     try {
@@ -152,16 +158,26 @@ class AuthRepository {
       );
 
       final secondaryAuth = FirebaseAuth.instanceFor(app: secondaryApp);
-      final credential = await secondaryAuth.createUserWithEmailAndPassword(
-        email: email.trim(),
-        password: password,
-      );
+      User? account;
+      try {
+        final credential = await secondaryAuth.createUserWithEmailAndPassword(
+          email: email.trim(),
+          password: password,
+        );
+        account = createdUser = credential.user;
+      } on FirebaseAuthException catch (e) {
+        if (e.code != 'email-already-in-use') rethrow;
+        account = await _signInExisting(secondaryAuth, email.trim(), password);
+      }
 
-      createdUser = credential.user;
-      if (createdUser == null) {
+      if (account == null) {
         throw Exception('تعذّر إنشاء الحساب — حاول مرّة أخرى');
       }
-      final employeeUid = createdUser.uid;
+      final employeeUid = account.uid;
+      final isNew = createdUser != null;
+      if (employeeUid == adminStoreId) {
+        throw Exception('هذا بريد صاحب المحل — لا يمكن إضافته كعامل');
+      }
 
       final employee = UserModel(
         uid: employeeUid,
@@ -176,15 +192,37 @@ class AuthRepository {
         storeId: adminStoreId,
       );
 
-      // الكتابتان بجلسة الأدمن وفي دفعة واحدة: إمّا أن ينجحا معاً أو لا
-      // يُكتب شيء، فلا يبقى عامل بلا خريطة متجر ولا خريطة بلا عامل.
-      final batch = _firestore.batch();
-      batch.set(_storeUsers(adminStoreId).doc(employeeUid), employee.toMap());
-      batch.set(_firestore.collection('user_store_map').doc(employeeUid), {
-        'storeId': adminStoreId,
-        'role': 'employee',
-      });
-      await batch.commit();
+      final userRef = _storeUsers(adminStoreId).doc(employeeUid);
+      final mapRef = _firestore.collection('user_store_map').doc(employeeUid);
+      final link = {'storeId': adminStoreId, 'role': 'employee'};
+
+      if (isNew) {
+        // الكتابتان بجلسة الأدمن وفي دفعة واحدة: إمّا أن ينجحا معاً أو لا
+        // يُكتب شيء، فلا يبقى عامل بلا خريطة متجر ولا خريطة بلا عامل.
+        final batch = _firestore.batch();
+        batch.set(userRef, employee.toMap());
+        batch.set(mapRef, link);
+        await batch.commit();
+      } else {
+        // الخريطة تبقى عادةً بعد حذف العامل، والأدمن لا يملك تعديلها؛ فهذه
+        // الكتابة تنجح فقط إن كانت مفقودة، ورفضها يعني أنها موجودة.
+        try {
+          await mapRef.set(link);
+        } catch (e) {
+          debugPrint('user_store_map موجودة: $e');
+        }
+        final data = employee.toMap();
+        if ((await userRef.get()).exists) {
+          // لا نمحو بطاقته ولا ما سحبه من راتبه.
+          data
+            ..remove('createdAt')
+            ..remove('withdrawnAmount')
+            ..remove('badgeCode')
+            ..remove('badgeSince');
+        }
+        await userRef.set(data, SetOptions(merge: true));
+      }
+      return !isNew;
     } on FirebaseAuthException catch (e) {
       throw Exception(_authErrorMessage(e));
     } on FirebaseException catch (e) {
@@ -200,6 +238,22 @@ class AuthRepository {
       try {
         await secondaryApp?.delete();
       } catch (_) {}
+    }
+  }
+
+  Future<User?> _signInExisting(
+      FirebaseAuth auth, String email, String password) async {
+    try {
+      final credential = await auth.signInWithEmailAndPassword(
+          email: email, password: password);
+      return credential.user;
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'network-request-failed' ||
+          e.code == 'too-many-requests') {
+        rethrow;
+      }
+      throw Exception('هذا البريد له حساب سابق. لإعادة ربطه بالمحل اكتب كلمة '
+          'مروره القديمة نفسها، أو استعمل بريداً آخر. (${e.code})');
     }
   }
 

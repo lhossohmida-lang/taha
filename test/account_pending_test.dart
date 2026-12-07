@@ -29,6 +29,6 @@ void main() {
   testWidgets('حساب بلا بيانات يُقال ذلك صراحة', (tester) async {
     await tester.pumpWidget(_wrap(loading: false));
     await tester.pump(const Duration(seconds: 9));
-    expect(find.textContaining('لم يُعثر على بيانات'), findsOneWidget);
+    expect(find.textContaining('غير مربوط بالمحل'), findsOneWidget);
   });
 }

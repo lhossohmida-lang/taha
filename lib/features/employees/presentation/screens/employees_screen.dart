@@ -206,7 +206,7 @@ class _AddEmployeeDialogState extends ConsumerState<_AddEmployeeDialog> {
 
     setState(() => _isLoading = true);
     try {
-      await ref.read(authRepositoryProvider).createEmployeeAccount(
+      final relinked = await ref.read(authRepositoryProvider).createEmployeeAccount(
         email: _emailController.text.trim(),
         password: _passwordController.text.trim(),
         name: _nameController.text.trim(),
@@ -218,7 +218,10 @@ class _AddEmployeeDialogState extends ConsumerState<_AddEmployeeDialog> {
       );
       if (mounted) {
         Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إنشاء حساب العامل بنجاح')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(relinked
+                ? 'كان للبريد حساب سابق — أُعيد ربطه بالمحل'
+                : 'تم إنشاء حساب العامل بنجاح')));
       }
     } catch (e) {
       if (mounted) {
