@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 import '../../auth/presentation/providers/auth_provider.dart';
 import '../../sales/domain/models/sale_model.dart';
 import '../domain/models/customer_model.dart';
+import '../../../shared/services/queue_write.dart';
 
 final customerRepositoryProvider = Provider<CustomerRepository>((ref) {
   final storeId = ref.watch(storeIdProvider);
@@ -97,7 +98,7 @@ class CustomerRepository {
     if (existing != null) {
       // ترقية الزبون إلى VIP إذا طُلب ذلك أثناء البيع.
       if (isVip && !existing.isVip) {
-        await setVip(existing.id, true);
+        queueWrite(setVip(existing.id, true));
         existing = existing.copyWith(isVip: true);
       }
       return existing;
@@ -110,7 +111,7 @@ class CustomerRepository {
       isVip: isVip,
       createdAt: DateTime.now(),
     );
-    await createCustomer(created);
+    queueWrite(createCustomer(created));
     return created;
   }
 

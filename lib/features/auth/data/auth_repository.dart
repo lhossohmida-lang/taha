@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../domain/models/user_model.dart';
+import 'account_cache.dart';
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   return AuthRepository(FirebaseAuth.instance, FirebaseFirestore.instance);
@@ -41,69 +42,43 @@ class AuthRepository {
     return null;
   }
 
-  Stream<UserModel?> streamUserData(String uid) async* {
-    // الخطوة 1: user_store_map هي المرجع الأول — تعمل للأدمن والموظف معاً.
-    // نبدأ بها أولاً قبل أي شيء آخر.
-    final metaDoc = await _firestore
-        .collection('user_store_map')
+  /// يفتح من المحفوظ في الجهاز فوراً (بلا إنترنت)، ثم يتحدّث من الخادم.
+  Stream<UserModel?> streamUserData(String uid) =>
+      accountStream(uid, (cached) => _remoteAccount(uid, cached?.storeId));
+
+  Stream<AccountSnapshot> _remoteAccount(
+      String uid, String? cachedStoreId) async* {
+    final storeId = cachedStoreId ?? await _resolveStoreId(uid);
+    yield* _storeUsers(storeId)
         .doc(uid)
-        .get();
-    if (metaDoc.exists) {
-      final data = metaDoc.data() as Map<String, dynamic>;
-      final storeId = (data['storeId'] as String?) ?? uid;
-      yield* _storeUsers(storeId).doc(uid).snapshots().map((doc) {
-        if (doc.exists) {
-          final map = doc.data() as Map<String, dynamic>;
-          // user_store_map is the authoritative link for employees.  Older
-          // employee documents can contain a missing or stale storeId; using
-          // it here would make the employee read a different store's
-          // products (or an empty store) even though authentication succeeds.
-          return UserModel.fromMap({...map, 'storeId': storeId}, uid);
-        }
-        return null;
-      });
-      return;
-    }
+        .snapshots(includeMetadataChanges: true)
+        .map((doc) => (
+              // storeId من الخريطة هو المرجع: مستندات العمال القديمة قد
+              // تحمل قيمة ناقصة أو قديمة فيقرأ العامل متجراً فارغاً.
+              user: doc.exists
+                  ? UserModel.fromMap({
+                      ...doc.data() as Map<String, dynamic>,
+                      'storeId': storeId,
+                    }, uid)
+                  : null,
+              fromCache: doc.metadata.isFromCache,
+            ));
+  }
 
-    // لا يوجد user_store_map → هذا مستخدم أدمن جديد أو حساب قديم.
-    // نحاول الإعداد التلقائي للأدمن مع تجاهل أي خطأ (Firestore permissions).
-    try {
-      await checkAndSetupFirstAdmin();
-    } catch (_) {
-      // إذا فشل الإعداد (مثلاً موظف بدون خريطة)، نكمل دون توقف.
+  /// user_store_map هي المرجع للأدمن والعامل معاً. غيابها يعني أدمن جديداً أو
+  /// حساباً قديماً، ومتجره هو uid نفسه.
+  Future<String> _resolveStoreId(String uid) async {
+    final map = _firestore.collection('user_store_map').doc(uid);
+    var meta = await map.get();
+    if (!meta.exists) {
+      try {
+        await checkAndSetupFirstAdmin();
+      } catch (_) {
+        // موظف بلا خريطة مثلاً: نكمل دون توقف.
+      }
+      meta = await map.get();
     }
-
-    // نعيد قراءة user_store_map بعد الإعداد — قد يكون أُنشئ الآن.
-    final metaDocAfter = await _firestore
-        .collection('user_store_map')
-        .doc(uid)
-        .get();
-    if (metaDocAfter.exists) {
-      final data = metaDocAfter.data() as Map<String, dynamic>;
-      final storeId = (data['storeId'] as String?) ?? uid;
-      yield* _storeUsers(storeId).doc(uid).snapshots().map((doc) {
-        if (doc.exists) {
-          final map = doc.data() as Map<String, dynamic>;
-          return UserModel.fromMap({...map, 'storeId': storeId}, uid);
-        }
-        return null;
-      });
-      return;
-    }
-
-    // حلّ احتياطي للحسابات القديمة جداً التي لا تملك user_store_map.
-    final adminDoc = await _storeUsers(uid).doc(uid).get();
-    if (adminDoc.exists) {
-      yield* _storeUsers(uid).doc(uid).snapshots().map((doc) {
-        if (doc.exists) {
-          return UserModel.fromMap(doc.data() as Map<String, dynamic>, uid);
-        }
-        return null;
-      });
-      return;
-    }
-
-    yield null;
+    return (meta.data()?['storeId'] as String?) ?? uid;
   }
 
   Future<void> signIn(String email, String password) async {
@@ -111,7 +86,9 @@ class AuthRepository {
   }
 
   Future<void> signOut() async {
+    final uid = _auth.currentUser?.uid;
     await _auth.signOut();
+    if (uid != null) await AccountCache.clear(uid);
   }
 
   // Used by admin to create employees without signing out the admin

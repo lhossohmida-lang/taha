@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../auth/presentation/providers/auth_provider.dart';
 import '../domain/models/sale_model.dart';
+import '../../../shared/services/queue_write.dart';
 
 /// سلّة معلّقة: زبونة اختارت منتجاتها وتركتها عندنا لتعود لاحقاً.
 class HeldCart {
@@ -91,10 +92,10 @@ class HeldCartRepository {
       createdAt: DateTime.now(),
       note: note.trim(),
     );
-    await _held.doc(cart.id).set(cart.toMap());
+    queueWrite(_held.doc(cart.id).set(cart.toMap()));
   }
 
-  Future<void> remove(String id) => _held.doc(id).delete();
+  Future<void> remove(String id) async => queueWrite(_held.doc(id).delete());
 }
 
 final heldCartsProvider = StreamProvider<List<HeldCart>>((ref) {
