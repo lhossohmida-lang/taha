@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +8,7 @@ import '../../features/orders/presentation/providers/orders_provider.dart';
 import '../../features/reports/presentation/screens/product_history_screen.dart';
 import '../services/device_mode.dart';
 import 'device_mode_dialogs.dart';
+import 'account_pending.dart';
 
 class AppNavigationDrawer extends ConsumerWidget {
   const AppNavigationDrawer({super.key});
@@ -16,24 +18,21 @@ class AppNavigationDrawer extends ConsumerWidget {
     final location = GoRouterState.of(context).uri.toString();
     final userAsync = ref.watch(currentUserProvider);
 
-    if (userAsync.hasError) {
-      return Drawer(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Text(
-              'تعذّر تحميل صلاحيات الحساب.\n${userAsync.error}',
-              textAlign: TextAlign.center,
-            ),
-          ),
-        ),
-      );
-    }
-
     final user = userAsync.value;
 
     if (user == null) {
-      return const Drawer(child: Center(child: CircularProgressIndicator()));
+      return Drawer(
+        child: AccountPending(
+          loading: userAsync.isLoading,
+          error: userAsync.hasError ? '${userAsync.error}' : null,
+          email: FirebaseAuth.instance.currentUser?.email,
+          onRetry: () => ref.invalidate(currentUserProvider),
+          onSignOut: () {
+            Navigator.pop(context);
+            ref.read(authRepositoryProvider).signOut();
+          },
+        ),
+      );
     }
 
     final isAdmin = user.isAdmin;
