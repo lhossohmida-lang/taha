@@ -12,6 +12,8 @@ import '../../../sales/data/sales_repository.dart';
 import '../../../sales/domain/models/sale_model.dart';
 import '../providers/reports_provider.dart';
 import '../widgets/replace_item_dialog.dart';
+import '../../../../shared/services/device_mode.dart';
+import '../../../sales/presentation/widgets/refund_summary.dart';
 
 /// سطر نتيجة: فاتورة تحوي المنتج المطلوب + العنصر المطابق داخلها.
 class _Hit {
@@ -187,6 +189,8 @@ class _ProductHistoryScreenState extends ConsumerState<ProductHistoryScreen> {
                           _Summary(
                               label: 'إجمالي المبيع',
                               value: totalValue.toStringAsFixed(0)),
+                          // الكاشير لا يرى الفائدة.
+                          if (!ref.watch(deviceModeProvider).isCashier)
                           _Summary(
                               label: 'الفائدة',
                               value: totalProfit.toStringAsFixed(0),
@@ -351,6 +355,8 @@ class _ProductHistoryScreenState extends ConsumerState<ProductHistoryScreen> {
                   label: const Text('استبدال', style: TextStyle(fontSize: 12)),
                 ),
               ),
+              // ولا يحذف الفواتير.
+              if (!ref.watch(deviceModeProvider).isCashier) ...[
               const SizedBox(width: 8),
               Expanded(
                 child: OutlinedButton.icon(
@@ -360,6 +366,7 @@ class _ProductHistoryScreenState extends ConsumerState<ProductHistoryScreen> {
                   label: const Text('حذف الفاتورة', style: TextStyle(fontSize: 12)),
                 ),
               ),
+              ],
             ],
           ),
         ],
@@ -531,6 +538,7 @@ class _ProductHistoryScreenState extends ConsumerState<ProductHistoryScreen> {
                 ),
               ] else
                 const Text('هل تريد إرجاع هذا المنتج؟'),
+              RefundSummary(sale: sale, index: index, quantity: quantity),
             ],
           ),
           actions: [
@@ -549,6 +557,7 @@ class _ProductHistoryScreenState extends ConsumerState<ProductHistoryScreen> {
                               sale: sale,
                               returnedItem: item,
                               returnQuantity: quantity,
+                              itemIndex: index,
                               currentUserId: userId,
                             );
                         if (ctx.mounted) Navigator.pop(ctx);

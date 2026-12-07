@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../auth/presentation/providers/auth_provider.dart';
+import '../../../shared/services/device_mode.dart';
 import '../domain/models/sale_model.dart';
 
 /// معرّف فريد لهذه الجلسة (هذا الجهاز)، يُستعمل لتجاهل التعديلات
@@ -19,6 +20,8 @@ const Duration _maxSharedCartAge = Duration(hours: 12);
 final posSyncServiceProvider = Provider<PosSyncService?>((ref) {
   final storeId = ref.watch(storeIdProvider);
   if (storeId == null || storeId.isEmpty) return null;
+  // حاسوب الكاشير له سلّته المستقلة وإلا محا كل بائع سلّة الآخر.
+  if (ref.watch(deviceModeProvider).isCashier) return null;
   final service = PosSyncService(FirebaseFirestore.instance, storeId: storeId);
   ref.onDispose(service.dispose);
   return service;

@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../domain/models/sale_model.dart';
+import '../domain/refund_math.dart';
+import '../../reports/domain/report_math.dart';
 import '../../auth/presentation/providers/auth_provider.dart';
 import '../../inventory/domain/models/product_model.dart';
 import '../../reports/presentation/providers/reports_provider.dart'
@@ -24,6 +26,8 @@ class SalesRepository {
   CollectionReference get _sales => _storeDoc.collection('sales');
   CollectionReference get _products => _storeDoc.collection('products');
   CollectionReference get _cashbox => _storeDoc.collection('cashbox_transactions');
+  CollectionReference get _creditAccounts =>
+      _storeDoc.collection('credit_accounts');
 
   Future<void> processSale(Sale sale) async {
     // Step 1: Read all product documents first (outside transaction - works on Flutter Web)
@@ -48,10 +52,22 @@ class SalesRepository {
         productDocs[item.product.id] = productDoc;
       }
 
-      final data = productDocs[item.product.id]!.data() as Map<String, dynamic>? ?? {};
+    }
+
+    // الكمية المطلوبة لكل منتج = مجموع أسطره. السلة تضع كل قطعة في سطر،
+    // فالفحص والخصم لكل سطر على حدة كانا يُنقصان قطعة واحدة من قطعتين.
+    final wanted = <DocumentReference, int>{};
+    for (var item in sale.items) {
+      final doc = productDocs[item.product.id]!;
+      wanted[doc.reference] = (wanted[doc.reference] ?? 0) + item.quantity;
+    }
+    for (final doc in productDocs.values) {
+      final data = doc.data() as Map<String, dynamic>? ?? {};
       final currentQty = (data['quantity'] ?? 0) as num;
-      if (currentQty < item.quantity) {
-        throw Exception('الكمية غير كافية للمنتج: ${item.product.name}. المتوفر: $currentQty، المطلوب: ${item.quantity}');
+      final needed = wanted[doc.reference] ?? 0;
+      if (currentQty < needed) {
+        throw Exception(
+            'الكمية غير كافية للمنتج: ${data['name']}. المتوفر: $currentQty، المطلوب: $needed');
       }
     }
 
@@ -60,14 +76,12 @@ class SalesRepository {
 
     // 2a. Add the sale record
     final saleRef = _sales.doc(sale.id);
-    batch.set(saleRef, sale.toMap());
+    // stockV: 2 = خُصم المخزون بمجموع الأسطر (لتمييز الفواتير الأقدم).
+    batch.set(saleRef, {...sale.toMap(), 'stockV': 2});
 
-    // 2b. Deduct product quantities
-    for (var item in sale.items) {
-      final doc = productDocs[item.product.id]!;
-      final data = doc.data() as Map<String, dynamic>? ?? {};
-      final currentQty = (data['quantity'] ?? 0) as num;
-      batch.update(doc.reference, {'quantity': currentQty.toInt() - item.quantity});
+    // 2b. خصم ذرّي: حاسوبان يبيعان معاً لا يمحو أحدهما خصم الآخر.
+    for (final entry in wanted.entries) {
+      batch.update(entry.key, {'quantity': FieldValue.increment(-entry.value)});
     }
 
     // 2c. Register cashbox transaction if paid in cash
@@ -143,6 +157,24 @@ class SalesRepository {
       batch.delete(doc.reference);
     }
 
+    // فاتورة كريدي: يُلغى دينها، ويُلغى ما قُبض عليها تحديداً.
+    final accountId = sale.creditAccountId;
+    if (sale.paymentMethod == 'كريدي' && accountId != null) {
+      final accountRef = _creditAccounts.doc(accountId);
+      if ((await accountRef.get()).exists) {
+        var paidOnThisSale = 0.0;
+        for (final doc in linkedCash.docs) {
+          final data = doc.data() as Map<String, dynamic>? ?? {};
+          final amount = (data['amount'] as num? ?? 0).toDouble();
+          paidOnThisSale += data['type'] == 'Income' ? amount : -amount;
+        }
+        batch.update(accountRef, {
+          'totalDebt': FieldValue.increment(-sale.totalAmount),
+          'paidAmount': FieldValue.increment(-paidOnThisSale),
+        });
+      }
+    }
+
     batch.delete(_sales.doc(sale.id));
 
     await batch.commit();
@@ -153,7 +185,7 @@ class SalesRepository {
   /// [itemIndex] موضع السطر داخل الفاتورة. المطابقة بالمعرّف وحدها لا تكفي:
   /// السلة صارت تضع كل قطعة في سطر مستقلّ، فقد يتكرّر المنتج نفسه مرّتين
   /// في الفاتورة، والمطابقة بالمعرّف كانت تُنقص السطرين معاً.
-  Future<void> returnProductFromSale({
+  Future<double> returnProductFromSale({
     required Sale sale,
     required SaleItem returnedItem,
     required int returnQuantity,
@@ -161,8 +193,6 @@ class SalesRepository {
     int? itemIndex,
   }) async {
     final batch = _firestore.batch();
-    final double refundAmount = returnedItem.unitPrice * returnQuantity;
-    final double newTotalAmount = sale.totalAmount - refundAmount;
 
     // Resolve product ID if it's missing (legacy data)
     String productId = returnedItem.product.id;
@@ -213,12 +243,21 @@ class SalesRepository {
       }
     }
 
+    // ما دفعته فعلاً مقابل هذه القطع (بعد حصّتها من التخفيض).
+    final refundAmount = refundValue(sale, targetIndex, returnQuantity);
+    final newTotalAmount = sale.totalAmount - refundAmount;
+    final newSubtotal =
+        updatedItems.fold<double>(0, (a, i) => a + i.total);
+
     if (updatedItems.isEmpty) {
       batch.delete(saleRef);
     } else {
       batch.update(saleRef, {
         'items': updatedItems.map((x) => x.toMap()).toList(),
         'totalAmount': newTotalAmount,
+        'discount': newSubtotal > newTotalAmount
+            ? newSubtotal - newTotalAmount
+            : 0.0,
       });
     }
 
@@ -228,27 +267,71 @@ class SalesRepository {
       'quantity': FieldValue.increment(returnQuantity),
     });
 
-    // 3. النقود تخرج من الصندوق فقط إن كانت دخلت إليه أصلاً.
-    //
-    // البيع النقدي سجّل دخلاً، فالإرجاع يُخرج المبلغ. أمّا الكريدي
-    // والفارسمون فلم يدخل منهما نقد إلى الصندوق، فإخراج نقد عند إرجاعهما
-    // يُنقص الرصيد بمال لم يُقبض أصلاً.
-    //
-    // والنوع Refund لا Expense: الإرجاع إلغاء بيع لا مصروف على المحل،
-    // والفاتورة نفسها نقصت أعلاه فنقصت المبيعات والفائدة تلقائياً.
-    if (sale.paymentMethod == 'نقدًا') {
-      final cashTxRef = _cashbox.doc(const Uuid().v4());
-      batch.set(cashTxRef, {
-        'type': kRefundType,
+    // 3. المال.
+    final returned = sale.items[targetIndex].product;
+    final returnedCost = returned.purchasePrice * returnQuantity;
+    final shortId = sale.id.length >= 8
+        ? sale.id.substring(0, 8).toUpperCase()
+        : sale.id;
+    final txBase = <String, dynamic>{
+      'type': kRefundType,
+      'note': 'إرجاع منتج من فاتورة $shortId',
+      'timestamp': DateTime.now().toIso8601String(),
+      'userId': currentUserId,
+      'saleId': sale.id,
+    };
+    var cashBack = refundAmount;
+
+    if (sale.paymentMethod == 'كريدي') {
+      // يُنقص الدين، ولا يخرج نقد إلا ما دفعته زيادةً عليه.
+      cashBack = await _settleCredit(batch, sale, -refundAmount);
+      if (cashBack > 0) {
+        batch.set(_cashbox.doc(const Uuid().v4()), {
+          ...txBase,
+          'amount': cashBack,
+          'creditRefund': true,
+          'creditAccountId': sale.creditAccountId,
+          'costRatio': refundAmount > 0 ? returnedCost / refundAmount : 0,
+        });
+      }
+    } else {
+      // نقدي أو فارسمون مكتمل: المال كلّه كان قد قُبض فيُردّ.
+      batch.set(_cashbox.doc(const Uuid().v4()), {
+        ...txBase,
         'amount': refundAmount,
-        'note': 'إرجاع منتج من فاتورة ${sale.id.substring(0, 8).toUpperCase()}',
-        'timestamp': DateTime.now().toIso8601String(),
-        'userId': currentUserId,
-        'saleId': sale.id,
+        'adjRevenue': -refundAmount,
+        'adjCost': -returnedCost,
+        'saleAt': sale.timestamp.toIso8601String(),
       });
     }
 
     await batch.commit();
+    return cashBack;
+  }
+
+  /// يعدّل دين حساب الكريدي بمقدار [delta] ويرجع النقد الواجب ردّه.
+  Future<double> _settleCredit(
+      WriteBatch batch, Sale sale, double delta) async {
+    final accountId = sale.creditAccountId;
+    if (accountId == null || accountId.isEmpty) return 0;
+    final ref = _creditAccounts.doc(accountId);
+    final snap = await ref.get();
+    if (!snap.exists) return 0;
+    final data = snap.data() as Map<String, dynamic>? ?? {};
+
+    final cashBack = delta < 0
+        ? creditCashBack(
+            totalDebt: (data['totalDebt'] as num? ?? 0).toDouble(),
+            paid: (data['paidAmount'] as num? ?? 0).toDouble(),
+            value: -delta,
+          )
+        : 0.0;
+
+    batch.update(ref, {
+      'totalDebt': FieldValue.increment(delta),
+      'paidAmount': FieldValue.increment(-cashBack),
+    });
+    return cashBack;
   }
 
   /// استبدال منتج داخل فاتورة بمنتج آخر.
@@ -327,18 +410,42 @@ class SalesRepository {
     }
     batch.update(newRef, {'quantity': FieldValue.increment(-quantity)});
 
-    // فرق السعر في الصندوق — لا نسجّل شيئاً إن تساوى السعران.
-    if (difference.abs() > 0.009) {
-      final label = '${oldItem.product.name} ← ${newProduct.name}';
+    // المال: فرق السعر وفرق التكلفة يُحسبان يوم الاستبدال.
+    final oldCost = oldItem.product.purchasePrice * quantity;
+    final newCost = newProduct.purchasePrice * quantity;
+    final priceChanged = difference.abs() > 0.009;
+    final label = '${oldItem.product.name} ← ${newProduct.name}';
+    final txBase = <String, dynamic>{
+      'note': 'فرق استبدال ($label) — فاتورة '
+          '${sale.id.length >= 8 ? sale.id.substring(0, 8).toUpperCase() : sale.id}',
+      'timestamp': DateTime.now().toIso8601String(),
+      'userId': currentUserId,
+      'saleId': sale.id,
+    };
+
+    if (sale.paymentMethod == 'كريدي') {
+      // الأغلى يُضاف إلى دينها، والأرخص يُنقص منه.
+      if (priceChanged) {
+        final cashBack = await _settleCredit(batch, sale, difference);
+        if (cashBack > 0) {
+          batch.set(_cashbox.doc(const Uuid().v4()), {
+            ...txBase,
+            'type': kRefundType,
+            'amount': cashBack,
+            'creditRefund': true,
+            'creditAccountId': sale.creditAccountId,
+          });
+        }
+      }
+    } else if (priceChanged || (newCost - oldCost).abs() > 0.009) {
       batch.set(_cashbox.doc(const Uuid().v4()), {
+        ...txBase,
         // الفرق السالب إرجاع لا مصروف — لئلا يُنقص الأرباح مرّتين.
-        'type': difference > 0 ? 'Income' : kRefundType,
-        'amount': difference.abs(),
-        'note': 'فرق استبدال ($label) — فاتورة '
-            '${sale.id.length >= 8 ? sale.id.substring(0, 8).toUpperCase() : sale.id}',
-        'timestamp': DateTime.now().toIso8601String(),
-        'userId': currentUserId,
-        'saleId': sale.id,
+        'type': difference > 0.009 ? 'Income' : kRefundType,
+        'amount': priceChanged ? difference.abs() : 0.0,
+        'adjRevenue': priceChanged ? difference : 0.0,
+        'adjCost': newCost - oldCost,
+        'saleAt': sale.timestamp.toIso8601String(),
       });
     }
 

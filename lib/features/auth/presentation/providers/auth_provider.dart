@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../data/auth_repository.dart';
 import '../../domain/models/user_model.dart';
+import '../../../../shared/services/device_mode.dart';
 
 final authStateProvider = StreamProvider<User?>((ref) {
   return ref.watch(authRepositoryProvider).authStateChanges;
@@ -10,11 +11,15 @@ final authStateProvider = StreamProvider<User?>((ref) {
 final currentUserProvider = StreamProvider<UserModel?>((ref) {
   final authState = ref.watch(authStateProvider);
   final repo = ref.watch(authRepositoryProvider);
+  // حاسوب الكاشير: نفس الحساب بصلاحيات محدودة.
+  final mode = ref.watch(deviceModeProvider);
 
   return authState.when(
     data: (user) {
       if (user != null) {
-        return repo.streamUserData(user.uid);
+        return repo
+            .streamUserData(user.uid)
+            .map((u) => u == null ? null : mode.restrict(u));
       }
       return Stream.value(null);
     },

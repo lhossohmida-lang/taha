@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/constants/app_constants.dart';
+import 'update_card.dart';
 
 /// شاشة فتح التطبيق — تظهر مع كل تشغيل من أيقونة سطح المكتب.
 ///
@@ -115,6 +116,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
                     onPressed: _submit,
                   ),
                 ),
+                const UpdateCard(),
                 const SizedBox(height: 12),
                 TextButton.icon(
                   icon: const Icon(Icons.close, size: 18, color: Colors.grey),

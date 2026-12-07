@@ -146,7 +146,7 @@ class BarcodeMatcher {
     String query,
   ) {
     final prefix = normalize(query).toLowerCase();
-    if (prefix.length < 3) return const [];
+    if (prefix.isEmpty) return const [];
     return products
         .where(
           (p) => variants(
@@ -154,5 +154,52 @@ class BarcodeMatcher {
           ).any((variant) => variant.toLowerCase().startsWith(prefix)),
         )
         .toList();
+  }
+
+  /// يختار المنتج بأقصر جزء متتالٍ من بداية الباركود.
+  ///
+  /// يبدأ برقم واحد، ثم رقمين، ثم ثلاثة... ويتوقف عند أول طول لا يطابق
+  /// إلا منتجاً واحداً. إذا كانت البداية مشتركة بين منتجين فلا يختار
+  /// عشوائياً، بل ينتظر قراءة أرقام إضافية. هذا مناسب للباركود الذي تقرأ
+  /// منه الكاميرا جزءاً فقط بسبب وجوده على حافة التيكت.
+  static Product? findByShortestUniquePrefix(
+    Iterable<Product> products,
+    String scanned,
+  ) {
+    final code = normalize(scanned).toLowerCase();
+    if (code.isEmpty) return null;
+
+    final entries = products
+        .map(
+          (product) => (
+            product: product,
+            variants: variants(
+              product.barcode,
+            ).map((value) => value.toLowerCase()).toSet(),
+          ),
+        )
+        .where((entry) => entry.variants.isNotEmpty)
+        .toList();
+
+    // Do not accept a camera false-positive that is not the beginning of
+    // any barcode in this store.
+    final fullCandidates = entries
+        .where((entry) => entry.variants.any((value) => value.startsWith(code)))
+        .map((entry) => entry.product)
+        .toSet()
+        .toList();
+    if (fullCandidates.isEmpty) return null;
+
+    for (var length = 1; length <= code.length; length++) {
+      final prefix = code.substring(0, length);
+      final matches = entries
+          .where(
+            (entry) => entry.variants.any((value) => value.startsWith(prefix)),
+          )
+          .map((entry) => entry.product)
+          .toSet();
+      if (matches.length == 1) return matches.first;
+    }
+    return null;
   }
 }

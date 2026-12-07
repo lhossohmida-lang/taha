@@ -16,6 +16,7 @@ import '../../../../shared/utils/receipt_service.dart';
 import '../../../../shared/widgets/invoice_preview_dialog.dart';
 import '../../../settings/data/settings_repository.dart';
 import '../widgets/stat_cards_grid.dart';
+import '../../../sales/presentation/widgets/refund_summary.dart';
 
 class ReportsScreen extends ConsumerStatefulWidget {
   const ReportsScreen({super.key});
@@ -180,13 +181,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     final ledger = ref.watch(ledgerProvider);
     final profitWithdrawals = ref.watch(profitWithdrawalsProvider).value ?? 0.0;
 
-    // Calculate total profit
-    final totalProfit = sales.fold<double>(0.0, (sum, sale) {
-      final saleProfit = sale.items.fold<double>(0.0, (itemSum, item) {
-        return itemSum + ((item.unitPrice - item.product.purchasePrice) * item.quantity);
-      });
-      return sum + saleProfit;
-    });
+    final totalProfit = ref.watch(filteredProfitProvider);
 
     return Scaffold(
       drawer: const AppNavigationDrawer(),
@@ -428,7 +423,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                           ),
                           subtitle: Text(
                             '${DateFormat('yyyy-MM-dd HH:mm').format(sale.timestamp)} • ${sale.paymentMethod}'
-                            '${(sale.customerName ?? '').isNotEmpty ? ' • ${sale.customerName}' : ''}',
+                            '${(sale.customerName ?? '').isNotEmpty ? ' • ${sale.customerName}' : ''}'
+                            '${sale.paymentMethod == 'كريدي' ? ' • دين: يُحسب عند الدفع' : ''}',
                             style: const TextStyle(fontSize: 12),
                           ),
                           trailing: Row(
@@ -752,6 +748,11 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     ),
                   ] else
                     const Text('هل أنت متأكد من إرجاع هذا المنتج؟'),
+                  RefundSummary(
+                    sale: sale,
+                    index: sale.items.indexOf(item),
+                    quantity: quantityToReturn,
+                  ),
                 ],
               ),
               actions: [
@@ -770,6 +771,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                               sale: sale,
                               returnedItem: item,
                               returnQuantity: quantityToReturn,
+                              itemIndex: sale.items.indexOf(item),
                               currentUserId: currentUserId,
                             );
                             if (ctx.mounted) {
@@ -894,7 +896,15 @@ class _WithdrawalCard extends ConsumerWidget {
     return tx.note.trim().isNotEmpty ? tx.note.trim() : 'سحب من الصندوق';
   }
 
+  bool get _isIncome => tx.type == 'Income';
+
+  /// الإرجاع ودفعة الكريدي مرتبطان بفاتورة أو دين: حذف الحركة وحدها يُفسد
+  /// الحساب، فلا زر حذف لهما.
+  bool get _canDelete => !_isIncome && !isRefund(tx.type, tx.note);
+
   String get _typeLabel {
+    if (_isIncome) return 'دفعة كريدي';
+    if (isRefund(tx.type, tx.note)) return 'إرجاع للزبونة';
     switch (tx.type) {
       case 'Withdrawal':
         return 'سحب';
@@ -920,7 +930,7 @@ class _WithdrawalCard extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('حذف «\$_accountLabel» بمبلغ \${tx.amount.toStringAsFixed(2)} د.ج؟'),
+            Text('حذف «$_accountLabel» بمبلغ ${tx.amount.toStringAsFixed(2)} د.ج؟'),
             const SizedBox(height: 10),
             const Text(
               'سيعود المبلغ إلى الصندوق ويُنقص من مجموع الحساب المرتبط به.',
@@ -947,14 +957,14 @@ class _WithdrawalCard extends ConsumerWidget {
       await ref.read(cashboxRepositoryProvider).deleteTransaction(tx.id);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('تم حذف السحب وإرجاع \${tx.amount.toStringAsFixed(2)} د.ج ✓'),
+          content: Text('تم حذف السحب وإرجاع ${tx.amount.toStringAsFixed(2)} د.ج ✓'),
           backgroundColor: Colors.green,
         ));
       }
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خطأ في الحذف: \$e'), backgroundColor: Colors.red),
+          SnackBar(content: Text('خطأ في الحذف: $e'), backgroundColor: Colors.red),
         );
       }
     }
@@ -968,8 +978,10 @@ class _WithdrawalCard extends ConsumerWidget {
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: ExpansionTile(
         leading: CircleAvatar(
-          backgroundColor: Colors.red.withOpacity(0.10),
-          child: const Icon(Icons.arrow_upward, color: Colors.red, size: 20),
+          backgroundColor:
+              (_isIncome ? Colors.green : Colors.red).withOpacity(0.10),
+          child: Icon(_isIncome ? Icons.arrow_downward : Icons.arrow_upward,
+              color: _isIncome ? Colors.green : Colors.red, size: 20),
         ),
         title: Text(
           _accountLabel,
@@ -982,9 +994,11 @@ class _WithdrawalCard extends ConsumerWidget {
           style: const TextStyle(fontSize: 12),
         ),
         trailing: Text(
-          '- ${tx.amount.toStringAsFixed(2)} د.ج',
-          style: const TextStyle(
-              fontWeight: FontWeight.bold, fontSize: 15, color: Colors.red),
+          '${_isIncome ? '+' : '-'} ${tx.amount.toStringAsFixed(2)} د.ج',
+          style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 15,
+              color: _isIncome ? Colors.green : Colors.red),
         ),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
         expandedCrossAxisAlignment: CrossAxisAlignment.start,
@@ -997,7 +1011,7 @@ class _WithdrawalCard extends ConsumerWidget {
           if (hasAccount)
             _row(tx.recipientType == 'employee' ? 'العامل' : 'حساب المصروف',
                 tx.recipientName!)
-          else
+          else if (_canDelete)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 4),
               child: Text(
@@ -1007,6 +1021,7 @@ class _WithdrawalCard extends ConsumerWidget {
             ),
           if (tx.note.trim().isNotEmpty) _row('ملاحظة', tx.note.trim()),
           const SizedBox(height: 8),
+          if (_canDelete)
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: OutlinedButton.icon(

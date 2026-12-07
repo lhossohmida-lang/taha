@@ -36,7 +36,7 @@ bool _isValidBarcode(String code) {
   // EAN-8, EAN-13, UPC-A (12), UPC-E (6-8)
   // Accept short numeric results too: the POS will resolve a unique barcode
   // prefix when the label was cut off at its edge.
-  final isNumeric = RegExp(r'^\d{3,18}$').hasMatch(normalized);
+  final isNumeric = RegExp(r'^\d{1,18}$').hasMatch(normalized);
   // Code-128 / Code-39 / QR
   final isAlphanumeric = normalized.length >= 3 && normalized.length <= 60;
   return isNumeric || isAlphanumeric;

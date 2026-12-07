@@ -24,6 +24,12 @@ class UserModel {
   /// محدّد (السلوك القديم لكل الحسابات السابقة).
   final List<String> shifts;
 
+  /// باركود بطاقة العامل (فارغ = لم تُصدر بعد).
+  final String badgeCode;
+
+  /// تاريخ إصدار البطاقة — لا يُحسب غياب قبله.
+  final DateTime? badgeSince;
+
   UserModel({
     required this.uid,
     required this.email,
@@ -35,6 +41,8 @@ class UserModel {
     this.withdrawnAmount = 0.0,
     required this.createdAt,
     this.shifts = const [],
+    this.badgeCode = '',
+    this.badgeSince,
     String? storeId,
   }) : storeId = storeId ?? uid; // Admin default: storeId = uid
 
@@ -54,6 +62,8 @@ class UserModel {
       'createdAt': createdAt.toIso8601String(),
       'storeId': storeId,
       'shifts': shifts,
+      'badgeCode': badgeCode,
+      'badgeSince': badgeSince?.toIso8601String(),
     };
   }
 
@@ -92,6 +102,8 @@ class UserModel {
       createdAt: _parseDate(map['createdAt']),
       storeId: map['storeId'] ?? id, // fallback: storeId = uid (admin case)
       shifts: List<String>.from(map['shifts'] ?? const []),
+      badgeCode: map['badgeCode'] ?? '',
+      badgeSince: DateTime.tryParse('${map['badgeSince']}'),
     );
   }
 

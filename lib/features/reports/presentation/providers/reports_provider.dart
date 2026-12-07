@@ -6,6 +6,7 @@ import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../cashbox/presentation/providers/cashbox_provider.dart';
 import '../../../credit/presentation/providers/credit_provider.dart';
 import '../../../inventory/presentation/providers/inventory_provider.dart';
+import '../../domain/report_math.dart';
 
 // Date range state using Notifier (Riverpod 3.x compatible)
 class DateRangeNotifier extends Notifier<DateTime> {
@@ -57,39 +58,67 @@ final filteredSalesProvider = Provider<List<Sale>>((ref) {
       sale.timestamp.isBefore(end.add(const Duration(seconds: 1)))).toList();
 });
 
-// Total sales in date range
-final filteredSalesTotalProvider = Provider<double>((ref) {
-  final sales = ref.watch(filteredSalesProvider);
-  return sales.fold(0.0, (sum, sale) => sum + sale.totalAmount);
+/// كل حركات الصندوق خاماً — فيها حقول الكريدي والإرجاع.
+final cashRawProvider = StreamProvider<List<Map<String, dynamic>>>((ref) {
+  final storeId = ref.watch(storeIdProvider);
+  if (storeId == null || storeId.isEmpty) return Stream.value(const []);
+  return FirebaseFirestore.instance
+      .collection('stores')
+      .doc(storeId)
+      .collection('cashbox_transactions')
+      .snapshots()
+      .map((s) => s.docs.map((d) => d.data()).toList());
 });
+
+/// مداخيل وتكلفة الفترة: المال المقبوض فعلاً (انظر [computeTotals]).
+final reportTotalsProvider = Provider<ReportTotals>((ref) {
+  return computeTotals(
+    sales: ref.watch(salesReportsProvider).value ?? const [],
+    cash: ref.watch(cashRawProvider).value ?? const [],
+    start: ref.watch(reportStartDateProvider),
+    end: ref.watch(reportEndDateProvider),
+  );
+});
+
+/// لاروسات: ما قُبض فعلاً في الفترة.
+final filteredSalesTotalProvider =
+    Provider<double>((ref) => ref.watch(reportTotalsProvider).revenue);
 
 // For compatibility
 final todaySalesTotalProvider = Provider<double>((ref) {
   return ref.watch(filteredSalesTotalProvider);
 });
 
-/// الفائدة الخام في الفترة = (سعر البيع − سعر الشراء) × الكمية.
-final filteredProfitProvider = Provider<double>((ref) {
-  final sales = ref.watch(filteredSalesProvider);
-  return sales.fold(0.0, (sum, sale) {
-    return sum +
-        sale.items.fold<double>(
-          0.0,
-          (s, item) => s + ((item.unitPrice - item.product.purchasePrice) * item.quantity),
-        );
-  });
-});
+/// الفائدة الخام = المداخيل − تكلفة ما قابلها (التخفيض محسوب ضمنها).
+final filteredProfitProvider =
+    Provider<double>((ref) => ref.watch(reportTotalsProvider).profit);
 
-/// رأس المال المُباع في الفترة = تكلفة شراء البضاعة التي بيعت.
-final filteredSoldCapitalProvider = Provider<double>((ref) {
-  final sales = ref.watch(filteredSalesProvider);
-  return sales.fold(0.0, (sum, sale) {
-    return sum +
-        sale.items.fold<double>(
-          0.0,
-          (s, item) => s + (item.product.purchasePrice * item.quantity),
-        );
-  });
+/// رأس المال المُباع.
+final filteredSoldCapitalProvider =
+    Provider<double>((ref) => ref.watch(reportTotalsProvider).cost);
+
+/// دفعات الكريدي المقبوضة في الفترة، لعرضها في السجل.
+final filteredCollectionsProvider =
+    StreamProvider<List<CashTransaction>>((ref) {
+  final storeId = ref.watch(storeIdProvider);
+  if (storeId == null || storeId.isEmpty) {
+    return Stream.value(const <CashTransaction>[]);
+  }
+  final start = ref.watch(reportStartDateProvider);
+  final end = ref.watch(reportEndDateProvider);
+
+  return FirebaseFirestore.instance
+      .collection('stores')
+      .doc(storeId)
+      .collection('cashbox_transactions')
+      .snapshots()
+      .map((snapshot) => [
+            for (final doc in snapshot.docs)
+              if (isCreditCollection(doc.data()))
+                CashTransaction.fromFirestore(doc),
+          ]
+            ..removeWhere((tx) =>
+                tx.timestamp.isBefore(start) || tx.timestamp.isAfter(end)));
 });
 
 /// نوع الحركة المخصّص لسحب الأرباح عند إغلاق الصندوق.
@@ -270,6 +299,7 @@ final filteredWithdrawalsProvider = StreamProvider<List<CashTransaction>>((ref) 
       final tx = CashTransaction.fromFirestore(doc);
       // الدخل ليس سحباً، وحركات البيع لها فواتيرها الخاصة في السجل.
       if (tx.type == 'Income' || tx.type == 'Initial') continue;
+      if (tx.amount == 0) continue;
       if (tx.timestamp.isBefore(start) || tx.timestamp.isAfter(end)) continue;
       list.add(tx);
     }
@@ -299,6 +329,8 @@ final ledgerProvider = Provider<List<LedgerEntry>>((ref) {
   final entries = <LedgerEntry>[
     ...sales.map(LedgerEntry.forSale),
     ...withdrawals.map(LedgerEntry.forWithdrawal),
+    ...(ref.watch(filteredCollectionsProvider).value ?? const [])
+        .map(LedgerEntry.forWithdrawal),
   ]..sort((a, b) => b.at.compareTo(a.at));
 
   return entries;

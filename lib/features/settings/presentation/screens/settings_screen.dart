@@ -13,6 +13,7 @@ import '../../../orders/domain/models/order_model.dart';
 import '../../../orders/utils/order_label_service.dart';
 import '../../../sales/domain/models/sale_model.dart';
 import '../../data/settings_repository.dart';
+import '../../../../shared/widgets/device_mode_dialogs.dart';
 import '../widgets/printer_probe_card.dart';
 import '../../domain/models/print_settings.dart';
 
@@ -158,6 +159,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         _SecuritySection(),
         const SizedBox(height: 12),
         _VipSection(),
+        const SizedBox(height: 12),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.point_of_sale),
+            title: const Text('حاسوب بيع ثانٍ (كاشير محدود)'),
+            subtitle: const Text(
+                'يُفعَّل على الحاسوب الثاني نفسه: نفس الحساب، البيع فقط.'),
+            onTap: () => showEnableCashierDialog(context, ref),
+          ),
+        ),
         const SizedBox(height: 12),
         _section(
           title: 'ورق نقطة البيع والتقارير',

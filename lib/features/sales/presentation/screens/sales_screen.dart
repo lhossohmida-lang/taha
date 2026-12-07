@@ -12,6 +12,9 @@ import '../../../inventory/data/product_repository.dart';
 import '../../../inventory/domain/models/product_model.dart';
 import '../../domain/models/sale_model.dart';
 import '../../data/sales_repository.dart';
+import '../../../employees/data/employee_repository.dart';
+import '../../../../shared/services/badge_scan.dart';
+import '../../../reports/domain/report_math.dart';
 import '../../data/held_cart_repository.dart';
 import '../../../../shared/widgets/barcode_scanner_dialog.dart' as c_dialog;
 import '../../../../shared/utils/barcode_matcher.dart';
@@ -158,11 +161,27 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
       return;
     }
 
+    // بطاقة عامل مُسحت بكاميرا الهاتف: حضور لا منتج.
+    final employee = employeeForBadge(
+        ref.read(employeesListProvider).value ?? const [], text);
+    if (employee != null) {
+      _barcodeController.clear();
+      setState(() => _searchQuery = '');
+      await recordBadge(ref.read(storeIdProvider) ?? '', employee);
+      return;
+    }
+
     final all = ref.read(allProductsProvider).value ?? const <Product>[];
 
     // 1) مطابقة الباركود محلياً (تشمل الصيغ المتكافئة: أصفار بادئة،
     //    UPC-A ⇄ EAN-13) — فورية بلا شبكة.
     Product? product = BarcodeMatcher.find(all, text);
+
+    // When the scanner reads the complete code (or only a visible prefix),
+    // use the shortest prefix that uniquely identifies one product. This
+    // makes a one-digit/half-label read sufficient when the store's barcode
+    // list guarantees that the prefix is unique.
+    product ??= BarcodeMatcher.findByShortestUniquePrefix(all, text);
 
     // 2) الخادم: للمنتجات التي أُضيفت من جهاز آخر ولم تصل بعد.
     if (product == null) {
@@ -1700,6 +1719,9 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
               'type': 'Income',
               'amount': amountPaid,
               'note': 'دفعة أولى لكريدي مبيعات',
+              'saleId': sale.id,
+              'creditAccountId': finalAccountId,
+              'costRatio': total > 0 ? saleCost(sale) / total : 0,
               'timestamp': DateTime.now().toIso8601String(),
               'userId': cashierId,
             });

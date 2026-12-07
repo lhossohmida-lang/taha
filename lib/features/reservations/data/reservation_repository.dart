@@ -75,11 +75,14 @@ class ReservationRepository {
     final resRef = _reservations.doc(reservation.id);
     batch.update(resRef, {'status': 'completed'});
 
-    // 3. Update the product quantities
+    // 3. خصم ذرّي بمجموع أسطر كل منتج.
+    final wanted = <String, int>{};
     for (var item in reservation.items) {
-      final productRef = _products.doc(item.product.id);
-      final currentQty = (productDocs[item.product.id]!.data() as Map<String, dynamic>)['quantity'] ?? 0;
-      batch.update(productRef, {'quantity': currentQty - item.quantity});
+      wanted[item.product.id] = (wanted[item.product.id] ?? 0) + item.quantity;
+    }
+    for (final entry in wanted.entries) {
+      batch.update(_products.doc(entry.key),
+          {'quantity': FieldValue.increment(-entry.value)});
     }
 
     // 4. Add remaining amount to cashbox

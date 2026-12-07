@@ -1,9 +1,15 @@
+#ifndef AppVer
+  #define AppVer "1.1.0"
+#endif
+
 [Setup]
 ; NOTE: The value of AppId uniquely identifies this application.
 ; Do not use the same AppId value in installers for other applications.
 AppId={{8A8C8C8C-8C8C-8C8C-8C8C-8C8C8C8C8C8C}
 AppName=Taha Boutique
-AppVersion=1.0.0
+AppVersion={#AppVer}
+; Close the running app so its files can be replaced during an update.
+CloseApplications=yes
 AppPublisher=Anis Broger
 DefaultDirName={autopf}\Taha Boutique
 DisableProgramGroupPage=yes
@@ -35,3 +41,5 @@ Name: "{autodesktop}\Taha Boutique"; Filename: "{app}\taha_boutique.exe"; Tasks:
 
 [Run]
 Filename: "{app}\taha_boutique.exe"; Description: "{cm:LaunchProgram,Taha Boutique}"; Flags: nowait postinstall skipifsilent
+; Silent run = automatic update: reopen the app afterwards.
+Filename: "{app}\taha_boutique.exe"; Flags: nowait skipifnotsilent runasoriginaluser

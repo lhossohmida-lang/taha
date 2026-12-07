@@ -50,8 +50,6 @@ class CreditRepository {
       throw Exception('حساب الكريدي غير موجود');
     }
 
-    final currentPaid = (accountDoc.data() as Map<String, dynamic>)['paidAmount'] ?? 0.0;
-    
     final batch = _firestore.batch();
 
     // 2. Add the payment record
@@ -59,7 +57,8 @@ class CreditRepository {
     batch.set(paymentRef, payment.toMap());
 
     // 3. Update the account's paid amount
-    batch.update(accountRef, {'paidAmount': currentPaid + payment.amountPaid});
+    batch.update(accountRef,
+        {'paidAmount': FieldValue.increment(payment.amountPaid)});
 
     // 4. Add to cashbox since it's a payment received
     final cashTxRef = _cashbox.doc(const Uuid().v4());
@@ -69,6 +68,7 @@ class CreditRepository {
       'note': 'دفعة من حساب كريدي: ${payment.note}',
       'timestamp': payment.timestamp.toIso8601String(),
       'userId': payment.cashierId,
+      'creditAccountId': payment.accountId,
     });
 
     await batch.commit();

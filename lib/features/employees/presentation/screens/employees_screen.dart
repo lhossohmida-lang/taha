@@ -7,6 +7,7 @@ import '../../../auth/data/auth_repository.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../../shared/widgets/app_navigation_drawer.dart';
 import '../widgets/shift_schedule_picker.dart';
+import '../widgets/attendance_board.dart';
 
 class EmployeesScreen extends ConsumerWidget {
   const EmployeesScreen({super.key});
@@ -15,7 +16,9 @@ class EmployeesScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final employeesAsync = ref.watch(employeesListProvider);
 
-    return Scaffold(
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
       drawer: const AppNavigationDrawer(),
       appBar: AppBar(
         title: const Text('إدارة الخدام'),
@@ -26,8 +29,16 @@ class EmployeesScreen extends ConsumerWidget {
             tooltip: 'إضافة عامل',
           )
         ],
+        bottom: const TabBar(
+          tabs: [
+            Tab(icon: Icon(Icons.calendar_month), text: 'الحضور'),
+            Tab(icon: Icon(Icons.manage_accounts), text: 'الحسابات'),
+          ],
+        ),
       ),
-      body: employeesAsync.when(
+      body: TabBarView(children: [
+        const AttendanceBoard(),
+        employeesAsync.when(
         data: (employees) {
           if (employees.isEmpty) {
             return const Center(child: Text('لا يوجد عمال مسجلين حالياً'));
@@ -72,6 +83,8 @@ class EmployeesScreen extends ConsumerWidget {
         },
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => Center(child: Text('حدث خطأ: $error')),
+      ),
+      ]),
       ),
     );
   }

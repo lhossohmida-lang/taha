@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../domain/models/employee_transaction_model.dart';
@@ -77,6 +79,20 @@ class EmployeeRepository {
   /// حفظ برنامج دوام العامل (فترات الأسبوع).
   Future<void> updateShifts(String employeeId, List<String> shifts) async {
     await _users.doc(employeeId).update({'shifts': shifts});
+  }
+
+  /// يصدر باركود بطاقة للعامل: 8 أرقام (تُقرأ بسرعة) تبدأ بـ 99.
+  Future<String> issueBadge(String employeeId, Set<String> taken) async {
+    final rng = Random();
+    String code;
+    do {
+      code = '99${List.generate(6, (_) => rng.nextInt(10)).join()}';
+    } while (taken.contains(code));
+    await _users.doc(employeeId).update({
+      'badgeCode': code,
+      'badgeSince': DateTime.now().toIso8601String(),
+    });
+    return code;
   }
 
   Future<void> addTransaction(EmployeeTransaction transaction, {bool updateCashbox = false, String? adminId}) async {

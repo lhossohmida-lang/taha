@@ -14,6 +14,9 @@ import 'firebase_options.dart';
 import 'shared/services/print_queue_service.dart';
 import 'shared/services/google_code_scanner.dart';
 import 'shared/widgets/app_lock_screen.dart';
+import 'features/employees/data/employee_repository.dart';
+import 'shared/services/badge_scan.dart';
+import 'shared/services/device_mode.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -40,9 +43,16 @@ void main() async {
   // فحص توفّر ماسح جوجل في الخلفية، فلا يتأخّر أول مسح.
   unawaited(GoogleCodeScanner.warmUp());
 
+  // دور هذا الجهاز يُقرأ قبل أول رسم حتى لا يظهر للكاشير ما ليس له.
+  final deviceMode = await DeviceMode.load();
+
   runApp(
-    const ProviderScope(
-      child: TahaBoutiqueApp(),
+    ProviderScope(
+      overrides: [
+        deviceModeProvider
+            .overrideWith(() => DeviceModeNotifier(deviceMode)),
+      ],
+      child: const TahaBoutiqueApp(),
     ),
   );
 }
@@ -61,12 +71,41 @@ class _TahaBoutiqueAppState extends ConsumerState<TahaBoutiqueApp> {
   /// هل فُتح قفل التطبيق في هذا التشغيل؟ لا يُحفظ عمداً: كل تشغيل يسأل.
   bool _appUnlocked = false;
 
+  /// بطاقات العمال تُقرأ من أي شاشة، حتى من شاشة القفل.
+  late final BadgeScanListener _badges = BadgeScanListener(
+    employees: () {
+      final storeId = ref.read(storeIdProvider);
+      if (storeId == null || storeId.isEmpty) return const [];
+      return ref.read(employeesListProvider).value ?? const [];
+    },
+    storeId: () => ref.read(storeIdProvider),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _badges.attach();
+  }
+
+  @override
+  void dispose() {
+    _badges.detach();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final storeId = ref.watch(storeIdProvider);
+    if (storeId != null && storeId.isNotEmpty) {
+      // نُبقي قائمة العمال محمّلة لقارئ البطاقات.
+      ref.listen(employeesListProvider, (_, _) {});
+    }
+
     // قفل التطبيق يسبق كل شيء — قبل الموجّه وقبل أي بيانات.
     if (!_appUnlocked) {
       return MaterialApp(
         debugShowCheckedModeBanner: false,
+        scaffoldMessengerKey: appMessengerKey,
         theme: AppTheme.lightTheme,
         locale: const Locale('ar', 'AE'),
         supportedLocales: const [Locale('ar', 'AE')],
@@ -83,18 +122,22 @@ class _TahaBoutiqueAppState extends ConsumerState<TahaBoutiqueApp> {
 
     // الحاسوب هو من يطبع: نشغّل عامل طابور الطباعة بمجرّد معرفة المحل،
     // فيلتقط أوامر الطباعة القادمة من الهاتف ويطبعها على طابعته.
-    final storeId = ref.watch(storeIdProvider);
-    if (isPrintHost &&
-        storeId != null &&
-        storeId.isNotEmpty &&
-        storeId != _printWorkerStore) {
-      _printWorkerStore = storeId;
-      ref.read(printQueueWorkerProvider).start();
+    // حاسوب الكاشير لا يستقبل أوامر طباعة الهاتف: تُطبع على الرئيسي.
+    final printStore = ref.watch(deviceModeProvider).isCashier ? null : storeId;
+    if (isPrintHost && printStore != _printWorkerStore) {
+      _printWorkerStore = printStore;
+      final worker = ref.read(printQueueWorkerProvider);
+      if (printStore == null || printStore.isEmpty) {
+        worker.dispose();
+      } else {
+        worker.start();
+      }
     }
 
     return MaterialApp.router(
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
+      scaffoldMessengerKey: appMessengerKey,
       
       // Theme
       theme: AppTheme.lightTheme,

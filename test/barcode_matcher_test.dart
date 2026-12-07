@@ -116,5 +116,23 @@ void main() {
       final list = [p('a', '61301234'), p('b', '61309999')];
       expect(BarcodeMatcher.searchBarcodePrefix(list, '6130'), hasLength(2));
     });
+
+    test('يختار بأقل عدد ممكن من الأرقام عندما تكون البداية فريدة', () {
+      final list = [p('a', '61301234'), p('b', '99887766')];
+      expect(
+        BarcodeMatcher.findByShortestUniquePrefix(list, '61301234')?.id,
+        'a',
+      );
+      expect(BarcodeMatcher.findByShortestUniquePrefix(list, '6130')?.id, 'a');
+    });
+
+    test('ينتظر رقماً إضافياً إذا لم تكن البداية الأولى فريدة', () {
+      final list = [p('a', '61301234'), p('b', '61309999')];
+      expect(
+        BarcodeMatcher.findByShortestUniquePrefix(list, '61309999')?.id,
+        'b',
+      );
+      expect(BarcodeMatcher.findByShortestUniquePrefix(list, '6130'), isNull);
+    });
   });
 }

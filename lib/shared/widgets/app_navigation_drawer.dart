@@ -5,6 +5,8 @@ import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/auth/data/auth_repository.dart';
 import '../../features/orders/presentation/providers/orders_provider.dart';
 import '../../features/reports/presentation/screens/product_history_screen.dart';
+import '../services/device_mode.dart';
+import 'device_mode_dialogs.dart';
 
 class AppNavigationDrawer extends ConsumerWidget {
   const AppNavigationDrawer({super.key});
@@ -233,6 +235,13 @@ class AppNavigationDrawer extends ConsumerWidget {
                 Navigator.pop(context);
                 context.go('/settings');
               },
+            ),
+          if (ref.watch(deviceModeProvider).isCashier)
+            _DrawerItem(
+              icon: Icons.lock_open,
+              title: 'إنهاء وضع الكاشير',
+              isSelected: false,
+              onTap: () => showDisableCashierDialog(context, ref),
             ),
           const Divider(height: 1),
           ListTile(

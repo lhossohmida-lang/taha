@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../shared/services/device_mode.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../data/auth_repository.dart';
@@ -14,6 +15,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _isLoading = false;
+  bool _cashierDevice = false;
 
   void _login() async {
     if (_emailController.text.isEmpty || _passwordController.text.isEmpty) return;
@@ -24,6 +26,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         _emailController.text.trim(),
         _passwordController.text.trim(),
       );
+      // التأشير يفعّل الوضع فقط ولا يلغيه: الإلغاء يلزمه الرمز.
+      if (_cashierDevice) {
+        await ref
+            .read(deviceModeProvider.notifier)
+            .set(const DeviceMode(isCashier: true));
+      }
       // Force navigation if GoRouter listener is delayed on new devices
       if (mounted) {
         context.go('/sales');
@@ -118,7 +126,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     obscureText: true,
                     onSubmitted: (_) => _login(),
                   ),
-                  const SizedBox(height: 32),
+                  CheckboxListTile(
+                    value: _cashierDevice,
+                    onChanged: (v) =>
+                        setState(() => _cashierDevice = v ?? false),
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: const Text('هذا حاسوب بيع ثانٍ (صلاحيات محدودة)',
+                        style: TextStyle(fontSize: 13)),
+                  ),
+                  const SizedBox(height: 16),
                   SizedBox(
                     width: double.infinity,
                     height: 48,
