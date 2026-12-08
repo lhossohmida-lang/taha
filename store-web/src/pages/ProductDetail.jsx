@@ -158,7 +158,7 @@ export default function ProductDetail() {
 
       <div className="grid gap-10 md:grid-cols-2">
         {/* المعرض */}
-        <section aria-label="صور المنتج">
+        <section aria-label="صور المنتج" className="min-w-0">
           <div
             className="relative aspect-[3/4] overflow-hidden rounded-lg bg-ivory"
             onTouchStart={(e) => {
@@ -244,7 +244,7 @@ export default function ProductDetail() {
         </section>
 
         {/* التفاصيل */}
-        <section>
+        <section className="min-w-0">
           <p className="text-xs tracking-widest text-muted">{product.category}</p>
           <h1 className="mt-1 font-display text-3xl text-ink md:text-4xl">{product.name}</h1>
           <p className="mt-3 font-display text-2xl text-gold">{formatPrice(product.price)}</p>
@@ -275,7 +275,7 @@ export default function ProductDetail() {
                     type="button"
                     onClick={() => setSize(s)}
                     aria-pressed={size === s}
-                    className={`min-h-11 min-w-11 rounded-sm border px-4 text-sm transition ${
+                    className={`min-h-11 min-w-11 max-w-full rounded-sm border px-4 text-sm transition ${
                       size === s
                         ? 'border-gold bg-gold/10 text-gold'
                         : 'border-ink/15 text-ink hover:border-mauve'
@@ -300,7 +300,7 @@ export default function ProductDetail() {
                       type="button"
                       onClick={() => pickColor(c)}
                       aria-pressed={color === c}
-                      className={`inline-flex min-h-11 items-center gap-2 rounded-sm border text-sm transition ${
+                      className={`inline-flex min-h-11 max-w-full items-center gap-2 rounded-sm border text-start text-sm transition ${
                         swatch ? 'py-1 pe-4 ps-1' : 'px-4'
                       } ${
                         color === c

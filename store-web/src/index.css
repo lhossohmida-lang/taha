@@ -15,6 +15,17 @@
     @apply bg-ivory font-body text-ink antialiased;
     /* لا تمرير أفقي مهما ضاقت الشاشة */
     overflow-x: hidden;
+    /* كلمة طويلة بلا مسافات تنزل إلى سطر جديد بدل أن توسّع الصفحة. */
+    overflow-wrap: break-word;
+  }
+
+  /* fieldset يأبى افتراضياً أن يضيق عن محتواه، فيخرج عن شاشة الهاتف. */
+  fieldset {
+    min-width: 0;
+  }
+
+  #root {
+    overflow-x: clip;
   }
 
   h1, h2, h3 {

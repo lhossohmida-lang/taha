@@ -19,6 +19,7 @@ import {
   useAllLooks,
   useSettings,
 } from '../../lib/catalog';
+import { addAdminManifest, useInstall } from '../../lib/install';
 import { SAMPLE_LOOKS } from '../../lib/sample';
 import BulkAdd from './BulkAdd';
 import LookEditor, { input } from './LookEditor';
@@ -252,9 +253,30 @@ function Panel() {
   );
 }
 
+/** تثبيت اللوحة تطبيقاً على هذا الجهاز. */
+function InstallApp() {
+  const { canInstall, install, installed, ios } = useInstall();
+  if (installed) return null;
+  if (canInstall) {
+    return (
+      <button type="button" onClick={install} className="mb-4 min-h-12 w-full rounded bg-ink text-sm font-bold text-white">
+        ثبّت لوحة الإدارة كتطبيق على هذا الجهاز
+      </button>
+    );
+  }
+  return (
+    <p className="mb-4 rounded-lg bg-white p-3 text-center text-xs leading-relaxed text-muted shadow-sm">
+      {ios
+        ? 'للتثبيت على الآيفون: اضغط زر المشاركة في Safari ثم «إضافة إلى الشاشة الرئيسية».'
+        : 'للتثبيت كتطبيق: افتح قائمة المتصفّح ثم «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».'}
+    </p>
+  );
+}
+
 export default function Admin() {
   const [user, setUser] = useState(undefined);
   useEffect(() => onAuthStateChanged(auth, setUser), []);
+  useEffect(() => addAdminManifest(), []);
 
   useEffect(() => {
     document.title = 'لوحة الموقع — محل طه';
@@ -276,6 +298,7 @@ export default function Admin() {
         )}
       </header>
       <main className="mx-auto max-w-3xl p-4">
+        <InstallApp />
         {user === undefined && <p className="text-center text-sm text-muted">…</p>}
         {user === null && <Login />}
         {user && user.uid !== STORE_ID && (

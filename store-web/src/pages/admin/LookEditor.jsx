@@ -26,6 +26,21 @@ function Field({ label, children }) {
   );
 }
 
+/** الأزرار كما ستراها الزبونة، ليتأكّد صاحب المتجر من الفصل. */
+function Chips({ text }) {
+  const list = splitList(text);
+  if (!list.length) return null;
+  return (
+    <span className="mt-2 flex flex-wrap gap-1">
+      {list.map((value) => (
+        <span key={value} className="rounded border border-ink/15 bg-ivory px-2 py-0.5 text-xs text-ink">
+          {value}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 export default function LookEditor({ look, isNew, order, onClose }) {
   const [form, setForm] = useState({
     name: look.name || '',
@@ -138,11 +153,13 @@ export default function LookEditor({ look, isNew, order, onClose }) {
           <Field label="الفئة (تظهر أعلى الموقع)">
             <input className={input} value={form.category} onChange={set('category')} placeholder="فساتين" />
           </Field>
-          <Field label="المقاسات (افصل بفاصلة)">
+          <Field label="المقاسات (افصل بفاصلة أو نقطة)">
             <input className={input} value={form.sizes} onChange={set('sizes')} placeholder="38، 40، 42" />
+            <Chips text={form.sizes} />
           </Field>
-          <Field label="ألوان أخرى بلا صورة (افصل بفاصلة)">
+          <Field label="ألوان أخرى بلا صورة (افصل بفاصلة أو _)">
             <input className={input} value={form.colors} onChange={set('colors')} placeholder="كحلي، بيج" />
+            <Chips text={form.colors} />
           </Field>
         </div>
         <div className="mt-3">

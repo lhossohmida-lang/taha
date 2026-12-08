@@ -69,9 +69,10 @@ export function normalizeLook(id, d = {}) {
     description: d.description || '',
     price: Number(d.price || 0),
     category: d.category || '',
-    sizes: strings(d.sizes),
+    // نفصل المحفوظ أيضاً: منتجات قديمة حُفظت «46.48.50» قيمةً واحدة.
+    sizes: unique(strings(d.sizes).flatMap(splitList)),
     // كل لون له صورة يظهر ضمن الألوان حتى لو لم يُكتب في القائمة.
-    colors: unique([...strings(d.colors), ...figures.map((f) => f.color)]),
+    colors: unique([...strings(d.colors).flatMap(splitList), ...figures.map((f) => f.color)]),
     inStock: d.inStock !== false,
     hidden: d.hidden === true,
     order: Number(d.order || 0),
@@ -138,11 +139,31 @@ export function lookDocument(look) {
   };
 }
 
-export const splitList = (text) =>
-  String(text || '')
-    .split(/[,،\n]/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+const SIZE_LETTERS = /^(?:xs|s|m|l|xl|xxl|xxxl|\d?xl)$/i;
+const NUMBER_SIZE = /^[\d٠-٩]{2,3}$/;
+
+/** «46.48.50» و«38 40» و«S-M-L» مقاسات متعدّدة، أمّا «38.5» فمقاس واحد. */
+function splitSizes(part) {
+  const bits = part.split(/[./\\ –-]+/).filter(Boolean);
+  const all = bits.length > 1 && bits.every((b) => NUMBER_SIZE.test(b) || SIZE_LETTERS.test(b));
+  return all ? bits : [part];
+}
+
+/**
+ * قائمة ألوان أو مقاسات كُتبت بأي فاصل: «38، 40» أو «نوار _ مارون» أو
+ * «46.48.50». المسافة وحدها لا تفصل، فالاسم قد يكون كلمتين «فار ميليتار».
+ */
+export function splitList(text) {
+  return unique(
+    String(text || '')
+      // نقطة ليست بين رقمين = فاصل بين لونين.
+      .replace(/([^\d٠-٩\s])\./g, '$1,')
+      .replace(/\.(?=[^\d٠-٩])/g, ',')
+      .split(/[,،;؛_|+\r\n\t]|\s[-–]\s|\s{2,}/)
+      .map((s) => s.trim())
+      .flatMap(splitSizes),
+  );
+}
 
 export const sortLooks = (list) =>
   [...list].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'ar'));
