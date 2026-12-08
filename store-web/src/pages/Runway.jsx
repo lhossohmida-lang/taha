@@ -59,9 +59,13 @@ function Stage({ lineup, settings, position }) {
           piece: { id: card.id, name: card.name, price: card.price, image: card.image },
         })
       : quickOrder({ look: card.look, color: view(card).color });
+  /** ضغطة على عارضة: صفحة منتجها باللون الظاهر عليها. */
+  const showSlot = (i) => navigate(productPath(slots[i].look, variantOf(i).color));
   // المحرك يبدأ مرة واحدة، فيقرأ آخر نسخة من الدالة (اللون المختار يتغيّر).
   const openRef = useRef(openSlot);
   openRef.current = openSlot;
+  const showRef = useRef(showSlot);
+  showRef.current = showSlot;
 
   useEffect(
     () =>
@@ -74,6 +78,7 @@ function Stage({ lineup, settings, position }) {
         position,
         onFront: setFront,
         onOpen: (i) => openRef.current(i),
+        onTap: (i) => showRef.current(i),
         controls,
         autoplay,
       }),
@@ -180,7 +185,7 @@ function Stage({ lineup, settings, position }) {
             تسوّقي هذه الإطلالة
           </Link>
           <p className="hint" dir="rtl">
-            اضغطي مرتين على الموديل للطلب السريع
+            اضغطي على الموديل لفتحه، ومرتين للطلب السريع
           </p>
         </div>
         <div className="ring" ref={ring} />

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Heart, ShoppingBag, ZoomIn } from 'lucide-react';
+import OrderPanel from '../components/OrderPanel';
 import Ornament from '../components/Ornament';
 import { colorImage, formatPrice, isAnimatedImage, optimizedImage, useCatalog } from '../lib/catalog';
 import { WHATSAPP } from '../firebase';
@@ -13,6 +14,7 @@ export default function ProductDetail() {
   const [params] = useSearchParams();
   const wantedColor = params.get('color') || '';
   const navigate = useNavigate();
+  const location = useLocation();
   const { products, loading } = useCatalog();
   const { addItem, toggleFavorite, isFavorite } = useCart();
 
@@ -23,6 +25,8 @@ export default function ProductDetail() {
   const [color, setColor] = useState('');
   const [zoom, setZoom] = useState(false);
   const [added, setAdded] = useState(false);
+  // لحظة آخر إضافة إلى السلة (0 = لم تُضف بعد): تُظهر لوحة تأكيد الطلبية.
+  const [addedAt, setAddedAt] = useState(0);
   const touchX = useRef(null);
   const mainImg = useRef(null);
   const turning = useRef(false);
@@ -45,6 +49,18 @@ export default function ProductDetail() {
     setColor(first);
     setActive(Math.max(0, imageOf(first)));
   }, [id, product, wantedColor]);
+
+  // منتج آخر: لوحة التأكيد لا تظهر حتى يُضاف إلى السلة.
+  useEffect(() => {
+    setAddedAt(0);
+    setAdded(false);
+  }, [id]);
+
+  /** رجوع إلى حيث كانت تتسوّق (العرض أو المتجر)، أو المتجر إن فُتحت الصفحة مباشرة. */
+  const continueShopping = () => {
+    if (location.key !== 'default') navigate(-1);
+    else navigate('/shop');
+  };
 
   /** لون آخر: العارضة تدور حول نفسها ويتبدّل اللون. */
   const turnTo = async (i) => {
@@ -125,6 +141,7 @@ export default function ProductDetail() {
     // صورة السلة والطلبية هي صورة اللون المختار.
     const image = colorImage(product, color) || product.images[0];
     addItem({ ...product, images: [image] }, { size, color, qty: 1 });
+    setAddedAt(Date.now());
     setAdded(true);
     setTimeout(() => setAdded(false), 1800);
   };
@@ -359,7 +376,7 @@ export default function ProductDetail() {
                     <button
                       type="button"
                       className="min-h-11 rounded-sm border border-ink/20 px-4 text-sm"
-                      onClick={() =>
+                      onClick={() => {
                         addItem(
                           {
                             id: `${product.id}~p${i}`,
@@ -368,8 +385,9 @@ export default function ProductDetail() {
                             images: [piece.image || product.images[0]],
                           },
                           { size, color },
-                        )
-                      }
+                        );
+                        setAddedAt(Date.now());
+                      }}
                     >
                       أضيفي
                     </button>
@@ -379,15 +397,7 @@ export default function ProductDetail() {
             </ul>
           )}
 
-          {added && (
-            <button
-              type="button"
-              onClick={() => navigate('/cart')}
-              className="mt-3 w-full text-sm text-mauve underline underline-offset-4 transition hover:text-gold"
-            >
-              الذهاب إلى السلة
-            </button>
-          )}
+          {addedAt > 0 && <OrderPanel addedAt={addedAt} onContinue={continueShopping} />}
         </section>
       </div>
 

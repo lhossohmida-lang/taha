@@ -30,6 +30,8 @@ export function cardOffset(p, starts, total) {
 
 // بعد أن تلمس الزبونة العرض ينتظر الانتقال التلقائي هذه المدة.
 const IDLE_AFTER_TOUCH = 6000;
+// ضغطة ثانية قبل هذه المدة = ضغطتان (طلب سريع)؛ وإلا فضغطة تفتح المنتج.
+const DOUBLE_TAP = 300;
 
 export function startRunway({
   stage,
@@ -40,6 +42,7 @@ export function startRunway({
   position,
   onFront,
   onOpen,
+  onTap,
   controls,
   autoplay = 0,
 }) {
@@ -71,6 +74,7 @@ export function startRunway({
   let moved = 0;
   let wheelT = 0;
   let tap = null; // آخر ضغطة على عارضة: {i, t}
+  let tapT = 0; // مؤقّت فتح المنتج بعد ضغطة واحدة
   let quietUntil = 0; // لا انتقال تلقائي قبل هذه اللحظة
   const touched = () => {
     quietUntil = performance.now() + IDLE_AFTER_TOUCH;
@@ -199,7 +203,8 @@ export function startRunway({
         .find((x) => x.classList && x.classList.contains('m'));
       // ضغطتان متتاليتان: طلب سريع للعارضة التي ضُغطت أولاً (وقد تقدّمت للأمام).
       const now = performance.now();
-      if (tap && now - tap.t < 380) {
+      clearTimeout(tapT);
+      if (tap && now - tap.t < DOUBLE_TAP) {
         const i = tap.i;
         tap = null;
         onOpen?.(i);
@@ -207,6 +212,12 @@ export function startRunway({
       }
       tap = hit ? { i: Number(hit.dataset.i), t: now } : null;
       if (hit) {
+        // ضغطة واحدة: صفحة المنتج، إن لم تتبعها ضغطة ثانية.
+        const i = tap.i;
+        tapT = setTimeout(() => {
+          tap = null;
+          onTap?.(i);
+        }, DOUBLE_TAP);
         const d = Math.round(wrap(Number(hit.dataset.i) - target, N));
         if (d > 0 && d < N) target = Math.round(target) + d;
       }
@@ -286,6 +297,7 @@ export function startRunway({
   return () => {
     cancelAnimationFrame(raf);
     clearTimeout(wheelT);
+    clearTimeout(tapT);
     clearInterval(auto);
     rail.removeEventListener('pointerdown', touched);
     observer.disconnect();
