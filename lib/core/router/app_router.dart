@@ -169,7 +169,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/credit',
-        builder: (context, state) => const CreditAccountsScreen(),
+        builder: (context, state) => CreditAccountsScreen(
+          key: ValueKey(state.uri.toString()),
+          receiptId: state.uri.queryParameters['receipt'],
+        ),
       ),
       GoRoute(
         path: '/orders',
@@ -193,7 +196,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/reservations',
-        builder: (context, state) => const ReservationsScreen(),
+        builder: (context, state) => ReservationsScreen(
+          key: ValueKey(state.uri.toString()),
+          receiptId: state.uri.queryParameters['receipt'],
+        ),
       ),
       GoRoute(
         path: '/reports',

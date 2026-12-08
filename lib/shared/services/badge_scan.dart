@@ -78,7 +78,11 @@ class BadgeScanListener {
     required this.employees,
     required this.storeId,
     this.onBadge = recordBadge,
+    this.onOtherScan,
   });
+
+  /// مسحٌ ليس لبطاقة (باركود وصل). يرجع true إن تكفّل به.
+  final bool Function(String raw)? onOtherScan;
 
   final Future<void> Function(String storeId, UserModel employee) onBadge;
 
@@ -103,12 +107,16 @@ class BadgeScanListener {
       if (raw == null) return KeyEventResult.ignored;
       final employee = employeeForBadge(employees(), raw);
       final store = storeId();
-      if (employee == null || store == null || store.isEmpty) {
-        return KeyEventResult.ignored;
+      if (employee != null && store != null && store.isNotEmpty) {
+        _eraseFromFocusedField(raw);
+        onBadge(store, employee);
+        return KeyEventResult.handled;
       }
-      _eraseFromFocusedField(raw);
-      onBadge(store, employee);
-      return KeyEventResult.handled;
+      if (employee == null && (onOtherScan?.call(raw) ?? false)) {
+        _eraseFromFocusedField(raw);
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
     }
 
     final ch = event.character;
@@ -122,8 +130,10 @@ class BadgeScanListener {
     final field = context?.findAncestorStateOfType<EditableTextState>();
     if (field == null) return;
     final text = field.textEditingValue.text;
-    if (!text.endsWith(raw)) return;
-    final kept = text.substring(0, text.length - raw.length);
+    // بعض الحقول تحوّل رموز اللوحة الفرنسية إلى أرقام أثناء الكتابة.
+    final tail = text.endsWith(raw) ? raw : BarcodeMatcher.normalize(raw);
+    if (!text.endsWith(tail)) return;
+    final kept = text.substring(0, text.length - tail.length);
     field.userUpdateTextEditingValue(
       TextEditingValue(
         text: kept,

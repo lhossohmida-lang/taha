@@ -15,6 +15,7 @@ import '../../features/sales/domain/models/sale_model.dart';
 import '../../features/settings/data/settings_repository.dart';
 import '../utils/receipt_service.dart';
 import '../../features/settings/data/print_design_repository.dart';
+import '../../features/reservations/domain/models/reservation_model.dart';
 
 /// أنواع أوامر الطباعة التي يمكن إرسالها إلى حاسوب المحل.
 class PrintJobKind {
@@ -207,14 +208,34 @@ class PrintQueueWorker {
 
     switch (kind) {
       case PrintJobKind.receipt:
-        final doc = await _fetch(store.collection('sales').doc(refId));
-        if (!doc.exists) throw Exception('الفاتورة غير موجودة: $refId');
-        final sale = Sale.fromFirestore(doc);
         final title = (data['title'] as String? ?? '').trim();
+        // وصل الحجز ليس فاتورة بعد: معرّفه في reservations لا في sales.
+        Sale? sale;
+        var extraTotals = const <MapEntry<String, String>>[];
+        for (var i = 0; i < 6 && sale == null; i++) {
+          if (i > 0) await Future.delayed(const Duration(milliseconds: 700));
+          final doc = await store.collection('sales').doc(refId).get();
+          if (doc.exists) {
+            sale = Sale.fromFirestore(doc);
+            break;
+          }
+          final held = await store.collection('reservations').doc(refId).get();
+          if (held.exists) {
+            final res = Reservation.fromFirestore(held);
+            sale = reservationVoucher(res);
+            extraTotals = [
+              MapEntry('العربون المدفوع (د.ج)',
+                  res.depositAmount.toStringAsFixed(2)),
+              MapEntry('الباقي (د.ج)', res.remainingAmount.toStringAsFixed(2)),
+            ];
+          }
+        }
+        if (sale == null) throw Exception('الفاتورة غير موجودة: $refId');
         await ReceiptService.printReceipt(
           sale,
           settings: settings,
           title: title.isEmpty ? 'وصل بيع' : title,
+          extraTotals: extraTotals,
           design: design,
         );
         break;
@@ -241,6 +262,7 @@ class PrintQueueWorker {
         await OrderLabelService.printLabel(
           StoreOrder.fromFirestore(doc),
           settings: settings,
+          design: design,
         );
         break;
 
@@ -260,3 +282,18 @@ final printQueueWorkerProvider = Provider<PrintQueueWorker>((ref) {
   ref.onDispose(worker.dispose);
   return worker;
 });
+
+/// وصل الحجز يُطبع من بيانات الحجز نفسه، بمعرّفه (وهو ما في الباركود).
+Sale reservationVoucher(Reservation res) => Sale(
+      id: res.id,
+      items: res.items,
+      totalAmount: res.totalAmount,
+      discount: 0,
+      tax: 0,
+      paymentMethod: 'فارسمون',
+      timestamp: res.createdAt,
+      cashierId: '',
+      customerId: res.customerId,
+      customerName: res.customerName,
+      customerIsVip: res.customerIsVip,
+    );

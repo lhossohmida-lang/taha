@@ -14,6 +14,7 @@ import '../../domain/product_options.dart';
 import '../../utils/product_images.dart';
 import '../widgets/chips_editor.dart';
 import '../widgets/product_images_editor.dart';
+import '../../../../shared/services/enter_confirm.dart';
 
 class AddProductScreen extends ConsumerStatefulWidget {
   final Product? product; // If null, we're adding. If not null, editing.
@@ -207,7 +208,8 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    // Enter يحفظ المنتج، كما في النوافذ.
+    return EnterConfirms(child: Scaffold(
       appBar: AppBar(
         title: Text(widget.product == null ? 'إضافة منتج' : 'تعديل منتج'),
         actions: [
@@ -431,6 +433,6 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
           ),
         ),
       ),
-    );
+    ));
   }
 }

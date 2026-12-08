@@ -77,26 +77,26 @@ class UpdateService {
     return null;
   }
 
-  /// null = لا تحديث، أو لا شبكة (لا نزعج أحداً).
-  static Future<UpdateInfo?> check() async {
+  /// هل لهذا النظام مثبّت ننزّله؟
+  static bool get supported => _suffix != null;
+
+  /// null = لا تحديث. يرمي خطأً إن تعذّر الاتصال، ليراه من طلب الفحص.
+  static Future<UpdateInfo?> fetch() async {
     final suffix = _suffix;
     if (suffix == null) return null;
-    try {
-      final response = await http.get(
-        Uri.parse(
-            'https://api.github.com/repos/${AppConstants.updateRepo}/releases/latest'),
-        headers: const {'Accept': 'application/vnd.github+json'},
-      ).timeout(const Duration(seconds: 10));
-      if (response.statusCode != 200) return null;
-      return parseRelease(
-        jsonDecode(response.body) as Map<String, dynamic>,
-        current: AppConstants.appVersion,
-        suffix: suffix,
-      );
-    } catch (e) {
-      debugPrint('update check failed -> $e');
-      return null;
+    final response = await http.get(
+      Uri.parse(
+          'https://api.github.com/repos/${AppConstants.updateRepo}/releases/latest'),
+      headers: const {'Accept': 'application/vnd.github+json'},
+    ).timeout(const Duration(seconds: 10));
+    if (response.statusCode != 200) {
+      throw HttpException('HTTP ${response.statusCode}');
     }
+    return parseRelease(
+      jsonDecode(response.body) as Map<String, dynamic>,
+      current: AppConstants.appVersion,
+      suffix: suffix,
+    );
   }
 
   /// ينزّل المثبّت ويتحقّق من بصمته.
@@ -145,7 +145,7 @@ class UpdateService {
     exit(0);
   }
 
-  /// أندرويد: المتصفّح ينزّل الملف والنظام يطلب الإذن بالتثبيت.
-  static Future<void> openApk(UpdateInfo info) =>
+  /// المتصفّح ينزّل الملف: طريق أندرويد، ومخرج ويندوز إن تعذّر التنزيل هنا.
+  static Future<void> openInBrowser(UpdateInfo info) =>
       launchUrl(Uri.parse(info.url), mode: LaunchMode.externalApplication);
 }

@@ -13,6 +13,9 @@ import '../../../sales/domain/models/sale_model.dart';
 import '../providers/reports_provider.dart';
 import '../widgets/replace_item_dialog.dart';
 import '../../../../shared/services/device_mode.dart';
+import '../../../../shared/services/receipt_lookup.dart';
+import '../../../../shared/services/receipt_open.dart';
+import '../../../../shared/utils/receipt_code.dart';
 import '../../../sales/presentation/widgets/refund_summary.dart';
 
 /// سطر نتيجة: فاتورة تحوي المنتج المطلوب + العنصر المطابق داخلها.
@@ -26,7 +29,10 @@ class _Hit {
 ///
 /// يبحث في **كل** السجل بلا نظر إلى فترة التقارير المختارة.
 class ProductHistoryScreen extends ConsumerStatefulWidget {
-  const ProductHistoryScreen({super.key});
+  const ProductHistoryScreen({super.key, this.saleId});
+
+  /// فاتورة واحدة مُسح وصلها: منتجاتها مع أزرار الإرجاع والاستبدال.
+  final String? saleId;
 
   @override
   ConsumerState<ProductHistoryScreen> createState() => _ProductHistoryScreenState();
@@ -55,14 +61,45 @@ class _ProductHistoryScreenState extends ConsumerState<ProductHistoryScreen> {
 
   Future<void> _scanBarcode() async {
     final barcode = await c_dialog.scanBarcodeOnce(context);
-    if (barcode != null && barcode.isNotEmpty) {
+    final receipt = barcode == null ? null : ReceiptCode.decode(barcode);
+    if (receipt != null) {
+      if (mounted) await openReceipt(ref, receipt);
+    } else if (barcode != null && barcode.isNotEmpty) {
       _controller.text = barcode;
       setState(() => _query = barcode);
     }
   }
 
+  Widget _invoice(String saleId) {
+    final async = ref.watch(saleByIdProvider(saleId));
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('الوصل الممسوح'),
+        backgroundColor: Colors.white,
+        elevation: 0,
+      ),
+      body: async.when(
+        data: (sale) => sale == null || sale.items.isEmpty
+            ? const Center(
+                child: Text('لم تعد هذه الفاتورة موجودة (حُذفت أو أُرجعت)',
+                    style: TextStyle(color: Colors.grey)))
+            : ListView(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                children: [
+                  _buildHit(_Hit(sale, sale.items.first), invoice: true),
+                ],
+              ),
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => Center(child: Text('خطأ: $e')),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final scanned = widget.saleId;
+    if (scanned != null) return _invoice(scanned);
+
     // salesReportsProvider غير مفلتر بالتاريخ — هذا ما نريده هنا.
     final salesAsync = ref.watch(salesReportsProvider);
     final products = ref.watch(inventoryProvider).value ?? const <Product>[];
@@ -263,13 +300,14 @@ class _ProductHistoryScreenState extends ConsumerState<ProductHistoryScreen> {
         ),
       );
 
-  Widget _buildHit(_Hit hit) {
+  Widget _buildHit(_Hit hit, {bool invoice = false}) {
     final sale = hit.sale;
     final item = hit.item;
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       child: ExpansionTile(
+        initiallyExpanded: invoice,
         // العنوان أسماء المنتجات لا رقم الفاتورة — الرقم يظهر عند الفتح.
         leading: CircleAvatar(
           backgroundColor: const Color(0xFFA2829F).withOpacity(0.12),
@@ -282,8 +320,10 @@ class _ProductHistoryScreenState extends ConsumerState<ProductHistoryScreen> {
           overflow: TextOverflow.ellipsis,
         ),
         subtitle: Text(
-          'الكمية ${item.quantity} × ${item.unitPrice.toStringAsFixed(2)} د.ج'
-          ' = ${item.total.toStringAsFixed(2)} د.ج',
+          invoice
+              ? 'الإجمالي ${sale.totalAmount.toStringAsFixed(2)} د.ج'
+              : 'الكمية ${item.quantity} × ${item.unitPrice.toStringAsFixed(2)} د.ج'
+                  ' = ${item.total.toStringAsFixed(2)} د.ج',
           style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
         ),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -312,7 +352,7 @@ class _ProductHistoryScreenState extends ConsumerState<ProductHistoryScreen> {
                       child: Text(it.product.name,
                           style: TextStyle(
                             fontSize: 12,
-                            fontWeight: it.product.id == item.product.id
+                            fontWeight: !invoice && it.product.id == item.product.id
                                 ? FontWeight.bold
                                 : FontWeight.normal,
                           )),

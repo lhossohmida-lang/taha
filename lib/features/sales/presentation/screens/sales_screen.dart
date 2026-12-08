@@ -14,11 +14,14 @@ import '../../domain/models/sale_model.dart';
 import '../../data/sales_repository.dart';
 import '../../../employees/data/employee_repository.dart';
 import '../../../../shared/services/badge_scan.dart';
+import '../../../../shared/services/receipt_open.dart';
+import '../../../../shared/utils/receipt_code.dart';
 import '../../../reports/domain/report_math.dart';
 import '../../data/held_cart_repository.dart';
 import '../../../../shared/widgets/barcode_scanner_dialog.dart' as c_dialog;
 import '../../../../shared/utils/barcode_matcher.dart';
 import '../../../../shared/widgets/glass_container.dart';
+import '../../../../shared/widgets/idle_refocus.dart';
 import '../../../../shared/widgets/section_search_field.dart';
 import '../../../../shared/widgets/app_navigation_drawer.dart';
 import '../../../../shared/utils/receipt_service.dart';
@@ -159,6 +162,15 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     final text = BarcodeMatcher.normalize(query);
     if (text.isEmpty) {
       _refocusBarcodeField();
+      return;
+    }
+
+    // باركود وصل (كاميرا الهاتف أو كتابة يدوية): نفتح فاتورته.
+    final receipt = ReceiptCode.decode(text);
+    if (receipt != null) {
+      _barcodeController.clear();
+      setState(() => _searchQuery = '');
+      await openReceipt(ref, receipt);
       return;
     }
 
@@ -837,6 +849,17 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final screen = _screen(context);
+    if (!_isDesktop) return screen;
+    // على الحاسوب يعود المؤشر إلى خانة البحث بعد ثانية من السكون.
+    return IdleRefocus(
+      focusNode: _focusNode,
+      canRefocus: () => !_isScannerOpen,
+      child: screen,
+    );
+  }
+
+  Widget _screen(BuildContext context) {
     final cart = ref.watch(cartProvider);
     final subtotal = ref.watch(cartProvider.notifier).totalAmount;
     final isMobile = MediaQuery.sizeOf(context).width < 768;

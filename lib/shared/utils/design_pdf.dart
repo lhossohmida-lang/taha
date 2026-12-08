@@ -39,15 +39,21 @@ pw.Widget designZonePdf({
       DesignItemType.text => () {
           final text = fillTemplate(item.text, values);
           if (text.trim().isEmpty) return null;
-          return pw.Text(
-            text,
-            textAlign: _textAlign(item.align),
-            style: pw.TextStyle(
-              fontNormal: pairOf(item)?.regular,
-              fontBold: pairOf(item)?.bold,
-              fontFallback: [if (fallback != null) fallback.regular],
-              fontSize: item.fontPt,
-              fontWeight: item.bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+          // حافّة الحرف تتجاوز العرض المحسوب بقليل، فيقصّها حدّ المساحة
+          // (آخر رقم في سطر ملتصق باليمين). هامش بحجم الخط يمنع ذلك.
+          return pw.Padding(
+            padding: pw.EdgeInsets.symmetric(horizontal: item.fontPt * 0.12),
+            child: pw.Text(
+              text,
+              textAlign: _textAlign(item.align),
+              style: pw.TextStyle(
+                fontNormal: pairOf(item)?.regular,
+                fontBold: pairOf(item)?.bold,
+                fontFallback: [if (fallback != null) fallback.regular],
+                fontSize: item.fontPt,
+                fontWeight:
+                    item.bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+              ),
             ),
           );
         }(),

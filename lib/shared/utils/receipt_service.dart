@@ -1,15 +1,19 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../../core/constants/app_constants.dart';
+import '../../features/inventory/utils/print_helper.dart';
 import '../../features/sales/domain/models/sale_model.dart';
 import '../../features/settings/domain/models/print_design.dart';
 import '../../features/settings/domain/models/print_settings.dart';
 import 'design_pdf.dart';
 import 'pdf_fonts.dart';
 import 'print_service.dart';
+import 'receipt_code.dart';
 
 /// مستند جاهز للطباعة: البايتات + المقاس النهائي الفعلي للورقة.
 class PreparedDocument {
@@ -94,6 +98,19 @@ class ReceiptService {
     final customerName = sale.customerName?.trim() ?? '';
     final hasCustomer = customerName.isNotEmpty;
     final subtotal = sale.subtotal;
+    // باركود آخر الوصل: يُمسح لاحقاً فيفتح الفاتورة في مكانها. عرض كل خط
+    // فيه عدد صحيح من نقاط الطابعة الحرارية، وإلّا لم يُقرأ.
+    final code = ReceiptCode.encode(sale.id);
+    final barcodeWidth = code == null
+        ? 0.0
+        : math.min(
+            contentWidth,
+            PrintHelper.snappedBarcodeWidthPt(
+              data: code,
+              labelWidthMm: math.min(58.0, ptToMm(contentWidth) + 7.5),
+              dpi: 203,
+            ),
+          );
 
     final page = pw.Page(
       pageFormat: PdfPageFormat(
@@ -201,6 +218,21 @@ class ReceiptService {
               pw.Center(
                 child: pw.Text('شكرًا لتسوقكم معنا',
                     style: pw.TextStyle(fontSize: fs(9), fontWeight: pw.FontWeight.bold)),
+              ),
+            ],
+
+            if (code != null) ...[
+              pw.SizedBox(height: 7),
+              pw.Center(
+                child: pw.SizedBox(
+                  width: barcodeWidth,
+                  height: mmToPt(13),
+                  child: pw.BarcodeWidget(
+                    barcode: pw.Barcode.code128(),
+                    data: code,
+                    textStyle: const pw.TextStyle(fontSize: 7),
+                  ),
+                ),
               ),
             ],
           ],

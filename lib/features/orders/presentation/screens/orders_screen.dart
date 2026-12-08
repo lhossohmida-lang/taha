@@ -15,6 +15,7 @@ import '../../domain/models/order_model.dart';
 import '../../utils/order_label_service.dart';
 import '../providers/orders_provider.dart';
 import 'order_details_screen.dart';
+import '../../../settings/data/print_design_repository.dart';
 
 class OrdersScreen extends ConsumerStatefulWidget {
   const OrdersScreen({super.key});
@@ -67,6 +68,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
         localPrint: () => OrderLabelService.printLabel(
           order,
           settings: ref.read(printSettingsProvider),
+          design: ref.read(printDesignProvider),
         ),
       );
       if (mounted) {

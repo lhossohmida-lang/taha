@@ -14,6 +14,7 @@ import '../../../orders/utils/order_label_service.dart';
 import '../../../sales/domain/models/sale_model.dart';
 import '../../data/settings_repository.dart';
 import '../../../../shared/widgets/device_mode_dialogs.dart';
+import '../../../../shared/widgets/update_card.dart';
 import '../widgets/printer_probe_card.dart';
 import 'print_designer_screen.dart';
 import '../../domain/models/print_settings.dart';
@@ -149,10 +150,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   /// زرّ فتح المصمّم: كتابة حرّة تُسحب إلى أي مكان، وشعار.
   Widget _designButton(DesignTarget target) {
     final design = ref.watch(printDesignProvider);
-    final on = target == DesignTarget.receipt
-        ? design.receipt.enabled
-        : design.ticket.enabled;
-    final what = target == DesignTarget.receipt ? 'الوصل' : 'التيكت';
+    final (on, what) = switch (target) {
+      DesignTarget.receipt => (design.receipt.enabled, 'الوصل'),
+      DesignTarget.ticket => (design.ticket.enabled, 'التيكت'),
+      DesignTarget.label => (design.label.enabled, 'ملصق الطلبية'),
+    };
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: OutlinedButton.icon(
@@ -170,6 +172,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               target: target,
               sampleSale: _sampleSale,
               sampleProduct: _sampleProduct,
+              sampleOrder: _sampleOrder,
             ),
           ));
           if (mounted) _rebuildPreviews();
@@ -192,6 +195,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final forms = ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        const UpdateTile(),
+        const SizedBox(height: 12),
         _SecuritySection(),
         const SizedBox(height: 12),
         _VipSection(),
@@ -360,6 +365,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           subtitle: 'ملصق كبير يُلصق على الطرد — الافتراضي 100×150 مم',
           icon: Icons.local_shipping_outlined,
           children: [
+            _designButton(DesignTarget.label),
             _printerPicker(
               label: 'طابعة ملصقات الطلبات',
               value: settings.orderLabelPrinter,
@@ -383,7 +389,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             OutlinedButton.icon(
               onPressed: () async {
                 final ok = await OrderLabelService.printLabel(_sampleOrder,
-                    settings: ref.read(printSettingsProvider));
+                    settings: ref.read(printSettingsProvider),
+                    design: ref.read(printDesignProvider));
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                     content: Text(ok ? 'أُرسل ملصق تجريبي ✓' : 'فُتحت نافذة الطباعة'),

@@ -17,6 +17,12 @@ import 'shared/widgets/app_lock_screen.dart';
 import 'features/employees/data/employee_repository.dart';
 import 'shared/services/badge_scan.dart';
 import 'shared/services/device_mode.dart';
+import 'shared/services/enter_confirm.dart';
+import 'shared/services/receipt_open.dart';
+import 'shared/utils/receipt_code.dart';
+import 'shared/services/update_controller.dart';
+import 'shared/services/update_service.dart';
+import 'shared/widgets/update_card.dart';
 import 'features/settings/data/print_design_repository.dart';
 
 void main() async {
@@ -80,17 +86,32 @@ class _TahaBoutiqueAppState extends ConsumerState<TahaBoutiqueApp> {
       return ref.read(employeesListProvider).value ?? const [];
     },
     storeId: () => ref.read(storeIdProvider),
+    // باركود آخر الوصل يُمسح من أي شاشة (لا من شاشة القفل).
+    onOtherScan: (raw) {
+      final prefix = ReceiptCode.decode(raw);
+      if (prefix == null || !_appUnlocked) return false;
+      openReceipt(ref, prefix);
+      return true;
+    },
   );
+
+  /// Enter يؤكّد أي نافذة منبثقة.
+  final _enter = EnterConfirmListener();
 
   @override
   void initState() {
     super.initState();
     _badges.attach();
+    _enter.attach();
+    // الفحص من هنا لا من شاشة القفل: يستمر بعد فتحها.
+    updateController.isLocked = () => !_appUnlocked;
+    if (!kDebugMode && UpdateService.supported) updateController.start();
   }
 
   @override
   void dispose() {
     _badges.detach();
+    _enter.detach();
     super.dispose();
   }
 
@@ -175,7 +196,7 @@ class _TahaBoutiqueAppState extends ConsumerState<TahaBoutiqueApp> {
               opacity: 0.3, // increased opacity so it's clearly visible
             ),
           ),
-          child: child ?? const SizedBox(),
+          child: UpdateFrame(child: child ?? const SizedBox()),
         );
       },
     );

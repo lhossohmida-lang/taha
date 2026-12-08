@@ -6,9 +6,13 @@ import '../../data/credit_repository.dart';
 import '../../domain/models/credit_account_model.dart';
 import '../../../../shared/widgets/app_navigation_drawer.dart';
 import '../../../../shared/widgets/section_search_field.dart';
+import '../widgets/credit_receipt_card.dart';
 
 class CreditAccountsScreen extends ConsumerStatefulWidget {
-  const CreditAccountsScreen({super.key});
+  const CreditAccountsScreen({super.key, this.receiptId});
+
+  /// فاتورة كريدي مُسح وصلها: منتجاتها وصاحبها أعلى الشاشة.
+  final String? receiptId;
 
   @override
   ConsumerState<CreditAccountsScreen> createState() =>
@@ -17,6 +21,7 @@ class CreditAccountsScreen extends ConsumerStatefulWidget {
 
 class _CreditAccountsScreenState extends ConsumerState<CreditAccountsScreen> {
   String _query = '';
+  bool _hideReceipt = false;
 
   List<CreditAccount> _filter(List<CreditAccount> accounts) {
     final q = _query.trim().toLowerCase();
@@ -37,7 +42,22 @@ class _CreditAccountsScreenState extends ConsumerState<CreditAccountsScreen> {
       appBar: AppBar(
         title: const Text('حسابات الكريدي (الآجلة)'),
       ),
-      body: accountsAsync.when(
+      body: Column(
+        children: [
+          if (widget.receiptId != null && !_hideReceipt)
+            // منتجات الوصل أولاً، وقائمة الحسابات تبقى تحتها.
+            Flexible(
+              flex: 3,
+              child: CreditReceiptCard(
+                saleId: widget.receiptId!,
+                onOpenAccount: (account) =>
+                    _showAccountDetails(context, ref, account),
+                onClose: () => setState(() => _hideReceipt = true),
+              ),
+            ),
+          Expanded(
+            flex: 2,
+            child: accountsAsync.when(
         data: (all) {
           if (all.isEmpty) {
             return const Center(child: Text('لا توجد حسابات آجلة'));
@@ -78,7 +98,10 @@ class _CreditAccountsScreenState extends ConsumerState<CreditAccountsScreen> {
           ]);
         },
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, st) => Center(child: Text('خطأ: \$e')),
+        error: (e, st) => Center(child: Text('خطأ: $e')),
+            ),
+          ),
+        ],
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: () => _showAddAccountDialog(context, ref),

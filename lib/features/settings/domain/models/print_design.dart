@@ -321,9 +321,155 @@ class TicketDesign {
   }
 }
 
+/// ملصق طلبية المتجر: رأس حرّ، ثم محتويات الطرد (تلقائياً)، ثم أسفل حرّ
+/// فيه باركود رقم الطلبية.
+class LabelDesign {
+  final bool enabled;
+  final DesignZone header;
+  final DesignZone footer;
+
+  /// خط الملصق كله (معرّف من PrintFont).
+  final String font;
+
+  const LabelDesign({
+    this.enabled = false,
+    this.header = classicHeader,
+    this.footer = classicFooter,
+    this.font = 'amiri',
+  });
+
+  /// يشبه الملصق الأصلي، نقطة بداية للتعديل.
+  static const classicHeader = DesignZone(heightMm: 58, items: [
+    DesignItem(
+        id: 'store',
+        text: '[${LabelField.store}]',
+        x: 1,
+        y: 0,
+        fontPt: 11,
+        bold: true,
+        align: DesignAlign.right),
+    DesignItem(
+        id: 'date',
+        text: '[${LabelField.date}]',
+        x: 1,
+        y: 0.12,
+        fontPt: 7,
+        align: DesignAlign.right),
+    DesignItem(
+        id: 'number',
+        text: '[${LabelField.number}]\n[${LabelField.type}]',
+        x: 0,
+        y: 0,
+        fontPt: 12,
+        bold: true,
+        align: DesignAlign.left),
+    DesignItem(
+        id: 'to',
+        text: 'المرسَل إليها',
+        x: 1,
+        y: 0.27,
+        fontPt: 7,
+        align: DesignAlign.right),
+    DesignItem(
+        id: 'name',
+        text: '[${LabelField.name}]',
+        x: 1,
+        y: 0.4,
+        fontPt: 15,
+        bold: true,
+        align: DesignAlign.right),
+    DesignItem(
+        id: 'phone',
+        text: '[${LabelField.phone}]',
+        x: 1,
+        y: 0.59,
+        fontPt: 14,
+        bold: true,
+        align: DesignAlign.right),
+    DesignItem(
+        id: 'address',
+        text: '[${LabelField.fullAddress}]',
+        x: 1,
+        y: 0.79,
+        fontPt: 10,
+        align: DesignAlign.right),
+    DesignItem(
+        id: 'notes',
+        text: 'ملاحظة: [${LabelField.notes}]',
+        x: 1,
+        y: 1,
+        fontPt: 8,
+        align: DesignAlign.right),
+  ]);
+
+  static const classicFooter = DesignZone(heightMm: 36, items: [
+    DesignItem(
+        id: 'total',
+        text: 'المبلغ (د.ج): [${LabelField.total}]',
+        x: 1,
+        y: 0,
+        fontPt: 14,
+        bold: true,
+        align: DesignAlign.right),
+    DesignItem(
+        id: 'deposit',
+        text: '[${LabelField.deposit}]',
+        x: 1,
+        y: 0.29,
+        fontPt: 8,
+        align: DesignAlign.right),
+    DesignItem(
+        id: 'barcode',
+        type: DesignItemType.barcode,
+        x: 0.5,
+        y: 0.76,
+        size: 0.3),
+    DesignItem(
+        id: 'code', text: '[${LabelField.number}]', x: 0.5, y: 1, fontPt: 7),
+  ]);
+
+  /// الباركود موجود دائماً: به تُعرف الطلبية عند التسليم.
+  List<DesignItem> get footerWithBarcode =>
+      footer.items.any((i) => i.type == DesignItemType.barcode) ||
+              header.items.any((i) => i.type == DesignItemType.barcode)
+          ? footer.items
+          : [
+              ...footer.items,
+              const DesignItem(
+                  id: 'barcode', type: DesignItemType.barcode, size: 0.3),
+            ];
+
+  LabelDesign copyWith(
+          {bool? enabled, DesignZone? header, DesignZone? footer, String? font}) =>
+      LabelDesign(
+        enabled: enabled ?? this.enabled,
+        header: header ?? this.header,
+        footer: footer ?? this.footer,
+        font: font ?? this.font,
+      );
+
+  Map<String, dynamic> toMap() => {
+        'enabled': enabled,
+        'header': header.toMap(),
+        'footer': footer.toMap(),
+        'font': font,
+      };
+
+  static LabelDesign fromMap(Object? raw) {
+    if (raw is! Map) return const LabelDesign();
+    return LabelDesign(
+      enabled: raw['enabled'] == true,
+      header: DesignZone.fromMap(raw['header'], classicHeader),
+      footer: DesignZone.fromMap(raw['footer'], classicFooter),
+      font: raw['font'] is String ? raw['font'] as String : 'amiri',
+    );
+  }
+}
+
 class PrintDesign {
   final ReceiptDesign receipt;
   final TicketDesign ticket;
+  final LabelDesign label;
 
   /// الشعار PNG مرمّزاً base64. فارغ = لا شعار.
   final String logo;
@@ -331,6 +477,7 @@ class PrintDesign {
   const PrintDesign({
     this.receipt = const ReceiptDesign(),
     this.ticket = const TicketDesign(),
+    this.label = const LabelDesign(),
     this.logo = '',
   });
 
@@ -346,16 +493,22 @@ class PrintDesign {
     }
   }
 
-  PrintDesign copyWith({ReceiptDesign? receipt, TicketDesign? ticket, String? logo}) =>
+  PrintDesign copyWith(
+          {ReceiptDesign? receipt,
+          TicketDesign? ticket,
+          LabelDesign? label,
+          String? logo}) =>
       PrintDesign(
         receipt: receipt ?? this.receipt,
         ticket: ticket ?? this.ticket,
+        label: label ?? this.label,
         logo: logo ?? this.logo,
       );
 
   Map<String, dynamic> toMap() => {
         'receipt': receipt.toMap(),
         'ticket': ticket.toMap(),
+        'label': label.toMap(),
         'logo': logo,
       };
 
@@ -365,6 +518,7 @@ class PrintDesign {
     return PrintDesign(
       receipt: ReceiptDesign.fromMap(m['receipt']),
       ticket: TicketDesign.fromMap(m['ticket']),
+      label: LabelDesign.fromMap(m['label']),
       logo: logo is String && logo.length <= maxLogoChars ? logo : '',
     );
   }
@@ -396,6 +550,39 @@ abstract final class ReceiptField {
   static const total = 'الإجمالي';
 
   static const all = [store, title, invoice, date, customer, vip, payment, total];
+}
+
+/// المعلومات التي تُملأ تلقائياً في ملصق الطلبية.
+abstract final class LabelField {
+  static const store = 'اسم المحل';
+  static const number = 'رقم الطلبية';
+  static const date = 'التاريخ';
+  static const type = 'نوع الطلب';
+  static const name = 'اسم الزبونة';
+  static const phone = 'الهاتف';
+  static const wilaya = 'الولاية';
+  static const address = 'العنوان';
+  static const fullAddress = 'العنوان الكامل';
+  static const notes = 'ملاحظة';
+  static const count = 'عدد القطع';
+  static const total = 'المبلغ';
+  static const deposit = 'العربون';
+
+  static const all = [
+    store,
+    number,
+    date,
+    type,
+    name,
+    phone,
+    wilaya,
+    address,
+    fullAddress,
+    notes,
+    count,
+    total,
+    deposit,
+  ];
 }
 
 /// المعلومات التي تُملأ تلقائياً في التيكت.

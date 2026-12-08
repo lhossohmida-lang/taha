@@ -12,6 +12,8 @@ import '../../../../shared/utils/print_service.dart';
 import '../../../../shared/utils/receipt_service.dart';
 import '../../../inventory/domain/models/product_model.dart';
 import '../../../inventory/utils/print_helper.dart';
+import '../../../orders/domain/models/order_model.dart';
+import '../../../orders/utils/order_label_service.dart';
 import '../../../sales/domain/models/sale_model.dart';
 import '../../data/print_design_repository.dart';
 import '../../data/settings_repository.dart';
@@ -19,17 +21,20 @@ import '../../domain/models/print_design.dart';
 import '../../domain/models/print_settings.dart';
 import '../../utils/logo_image.dart';
 
-enum DesignTarget { receipt, ticket }
+enum DesignTarget { receipt, ticket, label }
 
 const _ptToMm = 25.4 / 72;
 const _accent = Color(0xFF2563EB);
 
-/// مصمّم الوصل أو التيكت: كتابة حرّة تُسحب بالفأرة أو بالإصبع إلى أي مكان،
+/// مصمّم الوصل أو التيكت أو ملصق الطلبية: كتابة حرّة تُسحب بالفأرة أو بالإصبع إلى أي مكان،
 /// وشعار، مع معاينة الطباعة الفعلية.
 class PrintDesignerScreen extends ConsumerStatefulWidget {
   final DesignTarget target;
   final Sale sampleSale;
   final Product sampleProduct;
+
+  /// طلبية المعاينة، لازمة لتصميم الملصق.
+  final StoreOrder? sampleOrder;
 
   /// معاينة PDF الحقيقية (تحتاج إضافة الطباعة؛ تُطفأ في الاختبارات).
   final bool livePreview;
@@ -39,6 +44,7 @@ class PrintDesignerScreen extends ConsumerStatefulWidget {
     required this.target,
     required this.sampleSale,
     required this.sampleProduct,
+    this.sampleOrder,
     this.livePreview = true,
   });
 
@@ -61,14 +67,17 @@ class _PrintDesignerScreenState extends ConsumerState<PrintDesignerScreen> {
   String _logoKey = '';
   Uint8List? _logo;
 
-  bool get _isReceipt => widget.target == DesignTarget.receipt;
+  bool get _isLabel => widget.target == DesignTarget.label;
+
+  /// الوصل والملصق: رأس وأسفل حرّان. التيكت: مساحة واحدة.
+  bool get _zoned => widget.target != DesignTarget.ticket;
 
   @override
   void initState() {
     super.initState();
     _design = ref.read(printDesignProvider);
-    _zone = _isReceipt ? 'header' : 'ticket';
-    if (!_isReceipt && _design.ticket.items.isEmpty) {
+    _zone = _zoned ? 'header' : 'ticket';
+    if (!_zoned && _design.ticket.items.isEmpty) {
       _design = _design.copyWith(
         ticket: _design.ticket.copyWith(
             items: TicketDesign.classic(ref.read(printSettingsProvider)).items),
@@ -94,23 +103,20 @@ class _PrintDesignerScreenState extends ConsumerState<PrintDesignerScreen> {
 
   // ───────────── البيانات ─────────────
 
-  List<DesignItem> _items(String zone) => switch (zone) {
-        'header' => _design.receipt.header.items,
-        'footer' => _design.receipt.footer.items,
-        _ => _design.ticket.withBarcode,
-      };
+  List<DesignItem> _items(String zone) {
+    if (zone == 'ticket') return _design.ticket.withBarcode;
+    if (_isLabel && zone == 'footer') return _design.label.footerWithBarcode;
+    return _zoneOf(zone).items;
+  }
 
   void _setItems(String zone, List<DesignItem> items) {
-    _design = switch (zone) {
-      'header' => _design.copyWith(
-          receipt: _design.receipt.copyWith(
-              header: _design.receipt.header.copyWith(items: items))),
-      'footer' => _design.copyWith(
-          receipt: _design.receipt.copyWith(
-              footer: _design.receipt.footer.copyWith(items: items))),
-      _ => _design.copyWith(ticket: _design.ticket.copyWith(items: items)),
-    };
-    _changed();
+    if (zone == 'ticket') {
+      _design =
+          _design.copyWith(ticket: _design.ticket.copyWith(items: items));
+      _changed();
+    } else {
+      _setZone(zone, _zoneOf(zone).copyWith(items: items));
+    }
   }
 
   DesignItem? get _current => _selected == null
@@ -139,38 +145,64 @@ class _PrintDesignerScreenState extends ConsumerState<PrintDesignerScreen> {
     _schedulePreview();
   }
 
-  bool get _enabled =>
-      _isReceipt ? _design.receipt.enabled : _design.ticket.enabled;
+  bool get _enabled => switch (widget.target) {
+        DesignTarget.receipt => _design.receipt.enabled,
+        DesignTarget.ticket => _design.ticket.enabled,
+        DesignTarget.label => _design.label.enabled,
+      };
 
   void _setEnabled(bool on) {
-    _design = _isReceipt
-        ? _design.copyWith(receipt: _design.receipt.copyWith(enabled: on))
-        : _design.copyWith(ticket: _design.ticket.copyWith(enabled: on));
+    _design = switch (widget.target) {
+      DesignTarget.receipt =>
+        _design.copyWith(receipt: _design.receipt.copyWith(enabled: on)),
+      DesignTarget.ticket =>
+        _design.copyWith(ticket: _design.ticket.copyWith(enabled: on)),
+      DesignTarget.label =>
+        _design.copyWith(label: _design.label.copyWith(enabled: on)),
+    };
     _changed();
   }
 
-  String get _font =>
-      _isReceipt ? _design.receipt.font : _design.ticket.font;
+  String get _font => switch (widget.target) {
+        DesignTarget.receipt => _design.receipt.font,
+        DesignTarget.ticket => _design.ticket.font,
+        DesignTarget.label => _design.label.font,
+      };
 
   void _setFont(String id) {
-    _design = _isReceipt
-        ? _design.copyWith(receipt: _design.receipt.copyWith(font: id))
-        : _design.copyWith(ticket: _design.ticket.copyWith(font: id));
+    _design = switch (widget.target) {
+      DesignTarget.receipt =>
+        _design.copyWith(receipt: _design.receipt.copyWith(font: id)),
+      DesignTarget.ticket =>
+        _design.copyWith(ticket: _design.ticket.copyWith(font: id)),
+      DesignTarget.label =>
+        _design.copyWith(label: _design.label.copyWith(font: id)),
+    };
     _changed();
   }
 
-  DesignZone _zoneOf(String zone) =>
-      zone == 'header' ? _design.receipt.header : _design.receipt.footer;
+  DesignZone _zoneOf(String zone) {
+    final header = zone == 'header';
+    if (_isLabel) {
+      return header ? _design.label.header : _design.label.footer;
+    }
+    return header ? _design.receipt.header : _design.receipt.footer;
+  }
 
-  void _setZoneHeight(String zone, double mm) {
-    final z = _zoneOf(zone).copyWith(heightMm: mm);
-    _design = _design.copyWith(
-      receipt: zone == 'header'
-          ? _design.receipt.copyWith(header: z)
-          : _design.receipt.copyWith(footer: z),
-    );
+  void _setZone(String zone, DesignZone z) {
+    final header = zone == 'header';
+    _design = _isLabel
+        ? _design.copyWith(
+            label: _design.label.copyWith(
+                header: header ? z : null, footer: header ? null : z))
+        : _design.copyWith(
+            receipt: _design.receipt.copyWith(
+                header: header ? z : null, footer: header ? null : z));
     _changed();
   }
+
+  void _setZoneHeight(String zone, double mm) =>
+      _setZone(zone, _zoneOf(zone).copyWith(heightMm: mm));
 
   // ───────────── المعاينة ─────────────
 
@@ -186,15 +218,25 @@ class _PrintDesignerScreenState extends ConsumerState<PrintDesignerScreen> {
     final design = _design.copyWith(
       receipt: _design.receipt.copyWith(enabled: true),
       ticket: _design.ticket.copyWith(enabled: true),
+      label: _design.label.copyWith(enabled: true),
     );
     try {
-      final doc = _isReceipt
-          ? await ReceiptService.buildReceipt(widget.sampleSale,
-              settings: settings, design: design)
-          : await PrintHelper.buildBarcodeTicket(widget.sampleProduct,
-              settings: settings, design: design);
+      final doc = switch (widget.target) {
+        DesignTarget.receipt => await ReceiptService.buildReceipt(
+            widget.sampleSale,
+            settings: settings,
+            design: design),
+        DesignTarget.ticket => await PrintHelper.buildBarcodeTicket(
+            widget.sampleProduct,
+            settings: settings,
+            design: design),
+        DesignTarget.label => await OrderLabelService.build(
+            widget.sampleOrder!,
+            settings: settings,
+            design: design),
+      };
       final png = await PrintService.rasterizeFirstPage(doc.bytes,
-          dpi: _isReceipt ? 200 : 400);
+          dpi: widget.target == DesignTarget.ticket ? 400 : 200);
       if (mounted) setState(() => _preview = png);
     } catch (e) {
       debugPrint('design preview failed -> $e');
@@ -204,9 +246,9 @@ class _PrintDesignerScreenState extends ConsumerState<PrintDesignerScreen> {
   // ───────────── الأفعال ─────────────
 
   void _addText() {
-    if (_isReceipt && _zoneOf(_zone).heightMm < 8) _setZoneHeight(_zone, 15);
+    if (_zoned && _zoneOf(_zone).heightMm < 8) _setZoneHeight(_zone, 15);
     final item = DesignItem(
-        id: newDesignId(), text: 'اكتب هنا', fontPt: _isReceipt ? 9 : 7);
+        id: newDesignId(), text: 'اكتب هنا', fontPt: _zoned ? 9 : 7);
     _setItems(_zone, [..._items(_zone), item]);
     _select(_zone, item.id);
   }
@@ -230,13 +272,13 @@ class _PrintDesignerScreenState extends ConsumerState<PrintDesignerScreen> {
     final hasLogo =
         _items(_zone).any((i) => i.type == DesignItemType.logo);
     if (!hasLogo) {
-      if (_isReceipt && _zoneOf(_zone).heightMm < 8) _setZoneHeight(_zone, 20);
+      if (_zoned && _zoneOf(_zone).heightMm < 8) _setZoneHeight(_zone, 20);
       final item = DesignItem(
         id: newDesignId(),
         type: DesignItemType.logo,
         x: 0.5,
         y: 0,
-        size: _isReceipt ? 0.45 : 0.3,
+        size: _zoned ? 0.35 : 0.3,
       );
       _setItems(_zone, [..._items(_zone), item]);
       _select(_zone, item.id);
@@ -257,6 +299,12 @@ class _PrintDesignerScreenState extends ConsumerState<PrintDesignerScreen> {
       ),
       ticket: _design.ticket
           .copyWith(items: _design.ticket.items.where(keep).toList()),
+      label: _design.label.copyWith(
+        header: _design.label.header
+            .copyWith(items: _design.label.header.items.where(keep).toList()),
+        footer: _design.label.footer
+            .copyWith(items: _design.label.footer.items.where(keep).toList()),
+      ),
     );
     _selected = null;
     _changed();
@@ -284,12 +332,15 @@ class _PrintDesignerScreenState extends ConsumerState<PrintDesignerScreen> {
       ),
     );
     if (ok != true) return;
-    _design = _isReceipt
-        ? _design.copyWith(
-            receipt: ReceiptDesign(enabled: _design.receipt.enabled))
-        : _design.copyWith(
-            ticket: TicketDesign.classic(ref.read(printSettingsProvider))
-                .copyWith(enabled: _design.ticket.enabled));
+    _design = switch (widget.target) {
+      DesignTarget.receipt => _design.copyWith(
+          receipt: ReceiptDesign(enabled: _design.receipt.enabled)),
+      DesignTarget.ticket => _design.copyWith(
+          ticket: TicketDesign.classic(ref.read(printSettingsProvider))
+              .copyWith(enabled: _design.ticket.enabled)),
+      DesignTarget.label => _design.copyWith(
+          label: LabelDesign(enabled: _design.label.enabled)),
+    };
     _selected = null;
     _changed();
   }
@@ -363,9 +414,13 @@ class _PrintDesignerScreenState extends ConsumerState<PrintDesignerScreen> {
 
   // ───────────── الواجهة ─────────────
 
-  Map<String, String> get _values => _isReceipt
-      ? ReceiptService.designValues(widget.sampleSale, 'وصل بيع')
-      : PrintHelper.designValues(widget.sampleProduct);
+  Map<String, String> get _values => switch (widget.target) {
+        DesignTarget.receipt =>
+          ReceiptService.designValues(widget.sampleSale, 'وصل بيع'),
+        DesignTarget.ticket => PrintHelper.designValues(widget.sampleProduct),
+        DesignTarget.label =>
+          OrderLabelService.designValues(widget.sampleOrder!),
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -379,7 +434,11 @@ class _PrintDesignerScreenState extends ConsumerState<PrintDesignerScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Text(_isReceipt ? 'تصميم الوصل' : 'تصميم التيكت'),
+          title: Text(switch (widget.target) {
+            DesignTarget.receipt => 'تصميم الوصل',
+            DesignTarget.ticket => 'تصميم التيكت',
+            DesignTarget.label => 'تصميم ملصق الطلبية',
+          }),
           actions: [
             Padding(
               padding: const EdgeInsetsDirectional.only(end: 8),
@@ -451,14 +510,22 @@ class _PrintDesignerScreenState extends ConsumerState<PrintDesignerScreen> {
               title: const Text('الطباعة بهذا التصميم',
                   style: TextStyle(fontWeight: FontWeight.bold)),
               subtitle: Text(_enabled
-                  ? 'كل ${_isReceipt ? 'الوصولات' : 'التيكات'} تُطبع بتصميمك'
+                  ? 'كل ${switch (widget.target) {
+                      DesignTarget.receipt => 'الوصولات',
+                      DesignTarget.ticket => 'التيكات',
+                      DesignTarget.label => 'ملصقات الطلبيات',
+                    }} تُطبع بتصميمك'
                   : 'متوقّف: يُطبع الشكل الأصلي'),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
               child: _fontPicker(
                 key: ValueKey('design-font-$_font'),
-                label: _isReceipt ? 'خط الوصل كله' : 'خط التيكت كله',
+                label: switch (widget.target) {
+                  DesignTarget.receipt => 'خط الوصل كله',
+                  DesignTarget.ticket => 'خط التيكت كله',
+                  DesignTarget.label => 'خط الملصق كله',
+                },
                 value: PrintFont.of(_font).id,
                 onChanged: _setFont,
               ),
@@ -509,11 +576,15 @@ class _PrintDesignerScreenState extends ConsumerState<PrintDesignerScreen> {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            if (_isReceipt)
+            if (_zoned)
               SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'header', label: Text('رأس الوصل')),
-                  ButtonSegment(value: 'footer', label: Text('أسفل الوصل')),
+                segments: [
+                  ButtonSegment(
+                      value: 'header',
+                      label: Text(_isLabel ? 'رأس الملصق' : 'رأس الوصل')),
+                  ButtonSegment(
+                      value: 'footer',
+                      label: Text(_isLabel ? 'أسفل الملصق' : 'أسفل الوصل')),
                 ],
                 selected: {_zone},
                 onSelectionChanged: (s) => _select(s.first, null),
@@ -560,9 +631,27 @@ class _PrintDesignerScreenState extends ConsumerState<PrintDesignerScreen> {
 
   List<Widget> _canvases(PrintSettings s, double maxWidth,
       {required bool inlineProps}) {
-    if (_isReceipt) {
-      final widthMm =
-          s.receiptWidthMm - s.receiptMarginLeftMm - s.receiptMarginRightMm;
+    if (_zoned) {
+      final widthMm = _isLabel
+          ? s.orderLabelWidthMm - 2 * s.orderLabelMarginMm
+          : s.receiptWidthMm - s.receiptMarginLeftMm - s.receiptMarginRightMm;
+      final what = _isLabel ? 'الملصق' : 'الوصل';
+      // الملصق ورقة محدودة: ما يبقى بين الرأس والأسفل للمحتويات.
+      final maxMm = _isLabel
+          ? (s.orderLabelHeightMm - 2 * s.orderLabelMarginMm)
+              .clamp(10.0, DesignZone.maxHeightMm)
+              .toDouble()
+          : DesignZone.maxHeightMm;
+      final printed =
+          _isLabel ? OrderLabelService.zoneHeights(_design.label, s) : null;
+      final middleMm = printed == null
+          ? 22.0
+          : (s.orderLabelHeightMm -
+                  2 * s.orderLabelMarginMm -
+                  printed.header -
+                  printed.footer)
+              .clamp(8.0, maxMm)
+              .toDouble();
       final pxPerMm = maxWidth / widthMm;
       Widget zone(String key, String label, double min) {
         final z = _zoneOf(key);
@@ -572,7 +661,14 @@ class _PrintDesignerScreenState extends ConsumerState<PrintDesignerScreen> {
             Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 4),
             if (z.heightMm > 0)
-              _canvas(key, widthMm, z.heightMm, pxPerMm)
+              _canvas(
+                  key,
+                  widthMm,
+                  // كما سيُطبع: لا يتجاوز الملصق.
+                  printed == null
+                      ? z.heightMm
+                      : (key == 'header' ? printed.header : printed.footer),
+                  pxPerMm)
             else
               const Center(
                 child: Text('مخفي — زِد الارتفاع لإظهاره',
@@ -585,10 +681,10 @@ class _PrintDesignerScreenState extends ConsumerState<PrintDesignerScreen> {
                     style: const TextStyle(fontSize: 12)),
                 Expanded(
                   child: Slider(
-                    value: z.heightMm,
+                    value: z.heightMm.clamp(min, maxMm).toDouble(),
                     min: min,
-                    max: DesignZone.maxHeightMm,
-                    divisions: DesignZone.maxHeightMm.toInt(),
+                    max: maxMm,
+                    divisions: maxMm.toInt(),
                     onChanged: (v) => _setZoneHeight(key, v.roundToDouble()),
                   ),
                 ),
@@ -599,22 +695,24 @@ class _PrintDesignerScreenState extends ConsumerState<PrintDesignerScreen> {
       }
 
       return [
-        zone('header', 'رأس الوصل', 0),
+        zone('header', 'رأس $what', 0),
         Center(
           child: Container(
             width: maxWidth,
-            height: 22 * pxPerMm,
+            height: middleMm * pxPerMm,
             alignment: Alignment.center,
             color: Colors.grey.shade200,
-            child: const Text(
-              'المنتجات والمجاميع\nتُكتب هنا تلقائياً',
+            child: Text(
+              _isLabel
+                  ? 'محتويات الطرد\nتُكتب هنا تلقائياً'
+                  : 'المنتجات والمجاميع\nتُكتب هنا تلقائياً',
               textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.black54),
+              style: const TextStyle(color: Colors.black54),
             ),
           ),
         ),
         const SizedBox(height: 10),
-        zone('footer', 'أسفل الوصل', 0),
+        zone('footer', 'أسفل $what', 0),
       ];
     }
 
@@ -706,12 +804,19 @@ class _PrintDesignerScreenState extends ConsumerState<PrintDesignerScreen> {
         return Image.memory(logo,
             width: item.size * canvas.width, gaplessPlayback: true);
       case DesignItemType.barcode:
-        final code = widget.sampleProduct.barcode;
-        final widthMm = PrintHelper.snappedBarcodeWidthPt(
-                data: code, labelWidthMm: s.ticketWidthMm, dpi: s.ticketDpi) *
-            _ptToMm;
+        final code = _isLabel
+            ? widget.sampleOrder!.orderNumber
+            : widget.sampleProduct.barcode;
+        final width = _isLabel
+            ? canvas.width * 0.85
+            : PrintHelper.snappedBarcodeWidthPt(
+                    data: code,
+                    labelWidthMm: s.ticketWidthMm,
+                    dpi: s.ticketDpi) *
+                _ptToMm *
+                pxPerMm;
         return SizedBox(
-          width: widthMm * pxPerMm,
+          width: width,
           height: item.size * canvas.height,
           child: BarcodeWidget(
             barcode: Barcode.code128(),
@@ -723,7 +828,11 @@ class _PrintDesignerScreenState extends ConsumerState<PrintDesignerScreen> {
   }
 
   Widget _props(DesignItem item) {
-    final fields = _isReceipt ? ReceiptField.all : TicketField.all;
+    final fields = switch (widget.target) {
+      DesignTarget.receipt => ReceiptField.all,
+      DesignTarget.ticket => TicketField.all,
+      DesignTarget.label => LabelField.all,
+    };
     final title = switch (item.type) {
       DesignItemType.text => 'الكتابة المختارة',
       DesignItemType.logo => 'الشعار',
