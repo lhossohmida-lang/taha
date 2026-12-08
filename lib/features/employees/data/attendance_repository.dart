@@ -56,3 +56,23 @@ Future<ScanOutcome> recordScan(
   });
   return outcome;
 }
+
+/// يسجّل خروجاً يدوياً لحصّة نسي العامل تمرير بطاقته عند خروجها.
+///
+/// بلا await كما في [recordScan]: بلا شبكة يُحفظ محلياً ويُرفع عند عودتها.
+void setCheckOut(String storeId, AttendanceDay day, AttendanceSession session,
+    DateTime out) {
+  if (!out.isAfter(session.checkIn)) {
+    throw ArgumentError('الخروج يجب أن يكون بعد الدخول');
+  }
+  _attendance(storeId).doc('${day.employeeId}_${day.date}').set({
+    'sessions': {
+      session.key: {
+        'in': session.checkIn.toIso8601String(),
+        'out': out.toIso8601String(),
+      },
+    },
+  }, SetOptions(merge: true)).catchError((Object e) {
+    debugPrint('attendance checkout failed -> $e');
+  });
+}

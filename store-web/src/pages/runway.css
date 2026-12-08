@@ -43,6 +43,12 @@ html.mv-lock body {
   position: absolute;
   inset: 0;
   z-index: 1; /* يحصر ترتيب القوامات فلا تعلو الحلقة ولا غطاء التحميل */
+  /* نفس خلفية المنصة داخل الطبقة، لتمتزج بها الصور المتحركة (أدناه). */
+  background: inherit;
+}
+/* صورة متحركة لم تُقصّ خلفيتها: «multiply» يذيب الأبيض في خلفية المنصة. */
+.mv .m.anim {
+  mix-blend-mode: multiply;
 }
 .mv .m {
   position: absolute;
@@ -163,6 +169,9 @@ html.mv-lock body {
   margin-inline-start: 4px;
   font-size: max(12px, calc(12.5 * var(--u)));
 }
+.mv .card .shot img.anim {
+  mix-blend-mode: multiply;
+}
 .mv .card .shot img.turned {
   animation: mv-turn-in 0.6s cubic-bezier(0.15, 0.65, 0.3, 1);
 }
@@ -185,6 +194,12 @@ html.mv-lock body {
   font-size: max(12px, calc(13 * var(--u)));
   padding-bottom: calc(4 * var(--u));
   border-bottom: 1px solid currentColor;
+}
+.mv .hint {
+  margin-top: calc(8 * var(--u));
+  font-size: max(11px, calc(11.5 * var(--u)));
+  color: #737b86;
+  pointer-events: none;
 }
 .mv .ring {
   position: absolute;

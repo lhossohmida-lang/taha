@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Heart, ShoppingBag, ZoomIn } from 'lucide-react';
 import Ornament from '../components/Ornament';
-import { colorImage, formatPrice, optimizedImage, useCatalog } from '../lib/catalog';
+import { colorImage, formatPrice, isAnimatedImage, optimizedImage, useCatalog } from '../lib/catalog';
 import { WHATSAPP } from '../firebase';
 import { useCart } from '../lib/cart';
 import { turnImage } from '../lib/turn';
@@ -160,7 +160,7 @@ export default function ProductDetail() {
                 ref={mainImg}
                 src={optimizedImage(images[active], 900)}
                 alt={`${product.name} — صورة ${active + 1} من ${images.length}`}
-                className="h-full w-full object-contain"
+                className={`h-full w-full object-contain ${isAnimatedImage(product, images[active]) ? 'mix-blend-multiply' : ''}`}
               />
             ) : (
               <div className="grid h-full w-full place-items-center bg-gradient-to-br from-ivory to-mauve/15">
@@ -218,7 +218,7 @@ export default function ProductDetail() {
                     src={optimizedImage(img, 160)}
                     alt=""
                     loading="lazy"
-                    className="h-full w-full object-contain"
+                    className={`h-full w-full object-contain ${isAnimatedImage(product, img) ? 'mix-blend-multiply' : ''}`}
                   />
                 </button>
               ))}
@@ -292,7 +292,7 @@ export default function ProductDetail() {
                       }`}
                     >
                       {swatch && (
-                        <img src={optimizedImage(swatch, 80)} alt="" className="h-12 w-9 object-contain" />
+                        <img src={optimizedImage(swatch, 80)} alt="" className={`h-12 w-9 object-contain ${isAnimatedImage(product, swatch) ? 'mix-blend-multiply' : ''}`} />
                       )}
                       {c}
                     </button>

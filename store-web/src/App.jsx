@@ -1,5 +1,6 @@
 import { Route, Routes, useLocation } from 'react-router-dom';
 import { lazy, Suspense, useEffect } from 'react';
+import { QuickOrderProvider } from './components/QuickOrder';
 import SiteHeader from './components/SiteHeader';
 import Runway from './pages/Runway';
 import Shop from './pages/Shop';
@@ -73,7 +74,7 @@ function Shell({ children }) {
 
 export default function App() {
   return (
-    <>
+    <QuickOrderProvider>
       <ScrollToTop />
       <Routes>
         <Route path="/" element={<Runway />} />
@@ -136,6 +137,6 @@ export default function App() {
           }
         />
       </Routes>
-    </>
+    </QuickOrderProvider>
   );
 }

@@ -1,16 +1,21 @@
 import { Link } from 'react-router-dom';
 import { Heart } from 'lucide-react';
-import { formatPrice, optimizedImage } from '../lib/catalog';
+import { formatPrice, isAnimatedImage, optimizedImage } from '../lib/catalog';
+import { useDoubleTap, useQuickOrder } from './QuickOrder';
 import { useCart } from '../lib/cart';
 
 export default function ProductGridCard({ product }) {
   const { toggleFavorite, isFavorite } = useCart();
   const cover = product.images?.[0];
   const favorite = isFavorite(product.id);
+  // ضغطة: صفحة المنتج. ضغطتان: الطلب السريع.
+  const href = `/product/${product.id}`;
+  const quickOrder = useQuickOrder();
+  const tap = useDoubleTap()(product.id, href, () => quickOrder({ look: product }));
 
   return (
     <article className="group relative">
-      <Link to={`/product/${product.id}`} className="block">
+      <Link to={href} onClick={tap} className="block">
         {/* أبعاد محجوزة (aspect-ratio) لتفادي قفز التخطيط عند تحميل الصور */}
         <div className="relative aspect-[3/4] overflow-hidden rounded-lg bg-ivory">
           {cover ? (
@@ -19,7 +24,9 @@ export default function ProductGridCard({ product }) {
               alt={product.name}
               loading="lazy"
               decoding="async"
-              className="h-full w-full object-contain transition-transform duration-600 ease-out group-hover:scale-105"
+              className={`h-full w-full object-contain transition-transform duration-600 ease-out group-hover:scale-105 ${
+                isAnimatedImage(product, cover) ? 'mix-blend-multiply' : ''
+              }`}
             />
           ) : (
             <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-ivory to-mauve/15">
@@ -53,7 +60,9 @@ export default function ProductGridCard({ product }) {
       <div className="pt-3">
         <p className="text-[11px] tracking-wide text-muted">{product.category}</p>
         <h3 className="mt-0.5 line-clamp-1 font-body text-sm text-ink">
-          <Link to={`/product/${product.id}`}>{product.name}</Link>
+          <Link to={href} onClick={tap}>
+            {product.name}
+          </Link>
         </h3>
         <p className="mt-1 font-display text-lg text-gold">{formatPrice(product.price)}</p>
       </div>

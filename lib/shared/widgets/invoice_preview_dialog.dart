@@ -10,6 +10,7 @@ import '../../features/settings/data/settings_repository.dart';
 import '../../features/sales/domain/models/sale_model.dart';
 import '../utils/print_service.dart';
 import '../utils/receipt_service.dart';
+import '../../features/settings/data/print_design_repository.dart';
 
 /// يعرض صورة للفاتورة كما تُطبع، مع إمكانية إعادة طباعتها.
 Future<void> showInvoicePreview(BuildContext context, Sale sale) {
@@ -45,7 +46,8 @@ class _InvoicePreviewDialogState extends ConsumerState<InvoicePreviewDialog> {
   Future<void> _load() async {
     try {
       final settings = ref.read(printSettingsProvider);
-      final pdf = await ReceiptService.buildReceipt(widget.sale, settings: settings);
+      final pdf = await ReceiptService.buildReceipt(widget.sale,
+          settings: settings, design: ref.read(printDesignProvider));
       final png = await PrintService.rasterizeFirstPage(pdf.bytes);
       if (!mounted) return;
       setState(() {

@@ -4,11 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../auth/domain/models/user_model.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../inventory/domain/models/product_model.dart';
 import '../../../inventory/presentation/providers/inventory_provider.dart';
 import '../../../inventory/utils/print_helper.dart';
 import '../../../settings/data/settings_repository.dart';
-import '../../../settings/domain/models/print_settings.dart';
 import '../../data/attendance_repository.dart';
 import '../../data/employee_repository.dart';
 import '../../domain/attendance.dart';
@@ -25,6 +25,9 @@ const _monthNames = [
 ];
 
 String _time(DateTime? t) => t == null ? '—' : DateFormat('HH:mm').format(t);
+
+/// «8» أو «7.5».
+String _h(double v) => v.toStringAsFixed(v == v.roundToDouble() ? 0 : 1);
 
 /// حضور العمال: تقويم شهري، كل يوم نصفان (صباح فوق، مساء تحت).
 class AttendanceBoard extends ConsumerStatefulWidget {
@@ -56,6 +59,7 @@ class _AttendanceBoardState extends ConsumerState<AttendanceBoard> {
         .map((d) => d.employeeId)
         .toSet();
     final isCurrent = monthKey(_month) == monthKey(DateTime.now());
+    final hours = ref.watch(workHoursProvider);
 
     if (employees.isEmpty) {
       return const Center(child: Text('أضف عاملاً أولاً'));
@@ -92,26 +96,30 @@ class _AttendanceBoardState extends ConsumerState<AttendanceBoard> {
             ],
           ),
         ),
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 6),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
           child: Text(
             'النصف العلوي صباح، والسفلي مساء. مرّر بطاقة العامل على القارئ '
-            'للدخول، ومرّة ثانية للخروج.',
+            'للدخول، ومرّة ثانية للخروج.'
+            '${hours.enabled ? '\nاليوم الكامل ${_h(hours.fullDay)} ساعات'
+                '${hours.halfDay > 0 && hours.halfDay < hours.fullDay ? '، ونصف اليوم ${_h(hours.halfDay)}' : ''}'
+                ' (من الإعدادات).' : ''}',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: Colors.grey),
+            style: const TextStyle(fontSize: 12, color: Colors.grey),
           ),
         ),
         for (final e in employees)
           _card(e, {
             for (final d in days)
               if (d.employeeId == e.uid) d.date: d,
-          }, today.where((d) => d.employeeId == e.uid && d.date == todayKey)),
+          }, today.where((d) => d.employeeId == e.uid && d.date == todayKey),
+              hours),
       ],
     );
   }
 
   Widget _card(UserModel e, Map<String, AttendanceDay> days,
-      Iterable<AttendanceDay> todayDays) {
+      Iterable<AttendanceDay> todayDays, WorkHours hours) {
     final todayDay = todayDays.firstOrNull;
     final (status, color) = todayDay == null || todayDay.sessions.isEmpty
         ? ('لم يحضر', Colors.grey)
@@ -123,6 +131,7 @@ class _AttendanceBoardState extends ConsumerState<AttendanceBoard> {
     final count = DateUtils.getDaysInMonth(_month.year, _month.month);
     var presentHalves = 0;
     var absentHalves = 0;
+    var worked = Duration.zero;
     final cells = <Widget>[];
     // الأسبوع يبدأ بالسبت.
     final blanks = (_month.weekday - DateTime.saturday + 7) % 7;
@@ -139,6 +148,7 @@ class _AttendanceBoardState extends ConsumerState<AttendanceBoard> {
             shifts: e.shifts,
             now: now,
             since: e.badgeSince,
+            hours: hours,
           );
       final am = half(false);
       final pm = half(true);
@@ -146,7 +156,11 @@ class _AttendanceBoardState extends ConsumerState<AttendanceBoard> {
         if (s == HalfState.present) presentHalves++;
         if (s == HalfState.absent) absentHalves++;
       }
-      cells.add(_cell(e, date, day, am, pm, DateUtils.isSameDay(date, now)));
+      final dayWorked = workedTime(day, now);
+      worked += dayWorked;
+      cells.add(_cell(e, date, day, am, pm, DateUtils.isSameDay(date, now),
+          hours.enabled && dayWorked > Duration.zero ? dayWorked : null,
+          hours));
     }
 
     final presentDays = presentHalves / 2;
@@ -160,7 +174,8 @@ class _AttendanceBoardState extends ConsumerState<AttendanceBoard> {
             title: Text(e.name,
                 style: const TextStyle(
                     fontWeight: FontWeight.bold, fontSize: 18)),
-            subtitle: Text('أيام هذا الشهر: ${num_(presentDays)}'),
+            subtitle: Text('أيام هذا الشهر: ${num_(presentDays)}'
+                '${hours.enabled ? '  •  ساعات: ${formatWorked(worked)}' : ''}'),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -212,6 +227,9 @@ class _AttendanceBoardState extends ConsumerState<AttendanceBoard> {
                       Row(
                         children: [
                           _stat('حضور', num_(presentDays), _present),
+                          if (hours.enabled)
+                            _stat('ساعات', formatWorked(worked),
+                                Colors.indigo),
                           _stat('غياب', num_(absentHalves / 2), _absent),
                           _stat('الأجر', '${wage.toStringAsFixed(0)} DA',
                               Colors.blueGrey),
@@ -228,7 +246,7 @@ class _AttendanceBoardState extends ConsumerState<AttendanceBoard> {
   }
 
   Widget _cell(UserModel e, DateTime date, AttendanceDay? day, HalfState am,
-      HalfState pm, bool isToday) {
+      HalfState pm, bool isToday, Duration? worked, WorkHours hours) {
     Color fill(HalfState s) => switch (s) {
           HalfState.present => _present,
           HalfState.absent => _absent,
@@ -236,9 +254,17 @@ class _AttendanceBoardState extends ConsumerState<AttendanceBoard> {
         };
     final coloured = [am, pm]
         .any((s) => s == HalfState.present || s == HalfState.absent);
+    TextStyle label(double size) => TextStyle(
+          fontSize: size,
+          fontWeight: FontWeight.bold,
+          color: coloured ? Colors.white : Colors.blueGrey,
+          shadows: coloured
+              ? const [Shadow(blurRadius: 3, color: Colors.black54)]
+              : null,
+        );
 
     return InkWell(
-      onTap: () => _showDay(e, date, day),
+      onTap: () => _showDay(e, date, day, hours),
       borderRadius: BorderRadius.circular(10),
       child: Container(
         foregroundDecoration: isToday
@@ -259,15 +285,17 @@ class _AttendanceBoardState extends ConsumerState<AttendanceBoard> {
                   Expanded(child: ColoredBox(color: fill(pm))),
                 ],
               ),
-              Center(
-                child: Text(
-                  '${date.day}',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: coloured ? Colors.white : Colors.blueGrey,
-                    shadows: coloured
-                        ? const [Shadow(blurRadius: 3, color: Colors.black54)]
-                        : null,
+              Padding(
+                padding: const EdgeInsets.all(2),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('${date.day}', style: label(14)),
+                      if (worked != null)
+                        Text(formatWorked(worked), style: label(9)),
+                    ],
                   ),
                 ),
               ),
@@ -299,7 +327,16 @@ class _AttendanceBoardState extends ConsumerState<AttendanceBoard> {
         ),
       );
 
-  void _showDay(UserModel e, DateTime date, AttendanceDay? day) {
+  void _showDay(
+      UserModel e, DateTime date, AttendanceDay? day, WorkHours hours) {
+    final now = DateTime.now();
+    final forgotten = [
+      for (final s in day?.sessions ?? const <AttendanceSession>[])
+        if (s.checkOut == null && !DateUtils.isSameDay(s.checkIn, now)) s,
+    ];
+    final worked = workedTime(day, now);
+    final credit = hours.credit(worked);
+
     Widget half(String title, IconData icon, bool evening) {
       final sessions = (day?.sessions ?? const <AttendanceSession>[])
           .where((s) => evening ? s.coversEvening : s.coversMorning)
@@ -330,6 +367,34 @@ class _AttendanceBoardState extends ConsumerState<AttendanceBoard> {
             children: [
               half('صباح', Icons.wb_sunny_outlined, false),
               half('مساء', Icons.nightlight_outlined, true),
+              if (hours.enabled && day != null && day.sessions.isNotEmpty)
+                ListTile(
+                  leading: const Icon(Icons.timer_outlined),
+                  title: Text('مدّة العمل: ${formatWorked(worked)}',
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(credit >= 1
+                      ? 'يُحسب يوماً كاملاً'
+                      : credit > 0
+                          ? 'يُحسب نصف يوم'
+                          : 'أقلّ من نصف يوم — لا يُحسب'),
+                ),
+              for (final s in forgotten)
+                ListTile(
+                  leading: const Icon(Icons.warning_amber, color: Colors.orange),
+                  title: Text('دخل ${_time(s.checkIn)} ولم يُسجَّل خروجه'),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('لا تُحسب ساعاتها حتى تسجّل الخروج'),
+                      const SizedBox(height: 6),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.logout, size: 18),
+                        label: const Text('تسجيل الخروج'),
+                        onPressed: () => _checkOut(day!, s, hours),
+                      ),
+                    ],
+                  ),
+                ),
             ],
           ),
         ),
@@ -339,6 +404,39 @@ class _AttendanceBoardState extends ConsumerState<AttendanceBoard> {
         ],
       ),
     );
+  }
+
+  /// يختار المالك ساعة خروج حصّة نُسي خروجها، ثم يحفظها.
+  Future<void> _checkOut(
+      AttendanceDay day, AttendanceSession session, WorkHours hours) async {
+    final guess = session.checkIn.add(Duration(
+        minutes: ((hours.enabled ? hours.fullDay : 8) * 60).round()));
+    final picked = await showTimePicker(
+      context: context,
+      helpText: 'ساعة الخروج',
+      initialTime: TimeOfDay.fromDateTime(
+          DateUtils.isSameDay(guess, session.checkIn)
+              ? guess
+              : DateTime(session.checkIn.year, session.checkIn.month,
+                  session.checkIn.day, 23, 59)),
+    );
+    if (picked == null || !mounted) return;
+    final out = DateTime(session.checkIn.year, session.checkIn.month,
+        session.checkIn.day, picked.hour, picked.minute);
+    final storeId = ref.read(storeIdProvider) ?? '';
+    final messenger = ScaffoldMessenger.of(context);
+    if (storeId.isEmpty) return;
+    if (!out.isAfter(session.checkIn)) {
+      messenger.showSnackBar(const SnackBar(
+          content: Text('ساعة الخروج يجب أن تكون بعد ساعة الدخول'),
+          backgroundColor: Colors.red));
+      return;
+    }
+    setCheckOut(storeId, day, session, out);
+    Navigator.of(context).pop();
+    messenger.showSnackBar(SnackBar(
+        content: Text('سُجّل الخروج ${_time(out)} ✓'),
+        backgroundColor: Colors.green));
   }
 
   /// بطاقة العامل: تُعرض وتُطبع على ملصق الباركود.

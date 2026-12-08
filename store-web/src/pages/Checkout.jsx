@@ -1,44 +1,22 @@
 import { useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { CheckCircle2, MessageCircle } from 'lucide-react';
+import CustomerFields, { Field } from '../components/CustomerFields';
 import DepositNotice from '../components/DepositNotice';
 import Ornament from '../components/Ornament';
 import { formatPrice } from '../lib/catalog';
 import { useCart } from '../lib/cart';
+import { EMPTY_CUSTOMER, loadCustomer, saveCustomer, validateCustomer } from '../lib/customer';
 import { createOrder, whatsappLink, whatsappMessage } from '../lib/orders';
-import { WILAYAS, isValidAlgerianPhone } from '../lib/wilayas';
 import { WHATSAPP } from '../firebase';
-
-const EMPTY = {
-  fullName: '',
-  phone: '',
-  wilaya: '',
-  address: '',
-  notes: '',
-};
-
-function Field({ label, error, children, required }) {
-  return (
-    <label className="block">
-      <span className="mb-1.5 block text-xs text-muted">
-        {label}
-        {required && <span className="text-red-600"> *</span>}
-      </span>
-      {children}
-      {error && <span className="mt-1 block text-xs text-red-600">{error}</span>}
-    </label>
-  );
-}
-
-const inputClass =
-  'h-12 w-full rounded-sm border bg-white px-4 text-sm text-ink outline-none transition focus:border-gold';
 
 export default function Checkout() {
   const { items, subtotal, clear } = useCart();
 
   // المرحلة: notice → form → success
   const [stage, setStage] = useState('notice');
-  const [form, setForm] = useState(EMPTY);
+  // معلومات طلبية سابقة تُملأ تلقائياً.
+  const [form, setForm] = useState(() => ({ ...(loadCustomer() || EMPTY_CUSTOMER), notes: '' }));
   const [type, setType] = useState('purchase');
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
@@ -49,19 +27,13 @@ export default function Checkout() {
     return <Navigate to="/cart" replace />;
   }
 
-  const update = (key) => (e) => {
-    setForm((f) => ({ ...f, [key]: e.target.value }));
+  const change = (key, value) => {
+    setForm((f) => ({ ...f, [key]: value }));
     setErrors((prev) => ({ ...prev, [key]: undefined }));
   };
 
   const validate = () => {
-    const next = {};
-    if (form.fullName.trim().length < 2) next.fullName = 'الرجاء كتابة الاسم الكامل';
-    if (!isValidAlgerianPhone(form.phone)) {
-      next.phone = 'رقم غير صالح — الصيغة: 0XXXXXXXXX (يبدأ بـ 05 أو 06 أو 07)';
-    }
-    if (!form.wilaya) next.wilaya = 'اختاري الولاية';
-    if (form.address.trim().length < 3) next.address = 'الرجاء كتابة البلدية أو العنوان';
+    const next = validateCustomer(form);
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -69,6 +41,7 @@ export default function Checkout() {
   const submit = async (e) => {
     e.preventDefault();
     if (!validate()) return;
+    saveCustomer(form);
 
     setSubmitting(true);
     setSubmitError('');
@@ -166,58 +139,12 @@ export default function Checkout() {
         <Ornament className="my-6" />
 
         <form onSubmit={submit} noValidate className="space-y-5">
-          <Field label="الاسم الكامل" required error={errors.fullName}>
-            <input
-              type="text"
-              value={form.fullName}
-              onChange={update('fullName')}
-              autoComplete="name"
-              className={`${inputClass} ${errors.fullName ? 'border-red-400' : 'border-ink/15'}`}
-            />
-          </Field>
-
-          <Field label="رقم الهاتف" required error={errors.phone}>
-            <input
-              type="tel"
-              inputMode="numeric"
-              value={form.phone}
-              onChange={update('phone')}
-              placeholder="0XXXXXXXXX"
-              autoComplete="tel"
-              dir="ltr"
-              className={`${inputClass} text-end ${errors.phone ? 'border-red-400' : 'border-ink/15'}`}
-            />
-          </Field>
-
-          <Field label="الولاية" required error={errors.wilaya}>
-            <select
-              value={form.wilaya}
-              onChange={update('wilaya')}
-              className={`${inputClass} ${errors.wilaya ? 'border-red-400' : 'border-ink/15'}`}
-            >
-              <option value="">اختاري الولاية</option>
-              {WILAYAS.map((w, i) => (
-                <option key={w} value={w}>
-                  {String(i + 1).padStart(2, '0')} — {w}
-                </option>
-              ))}
-            </select>
-          </Field>
-
-          <Field label="البلدية / العنوان" required error={errors.address}>
-            <input
-              type="text"
-              value={form.address}
-              onChange={update('address')}
-              autoComplete="street-address"
-              className={`${inputClass} ${errors.address ? 'border-red-400' : 'border-ink/15'}`}
-            />
-          </Field>
+          <CustomerFields form={form} errors={errors} onChange={change} />
 
           <Field label="ملاحظات (اختياري)">
             <textarea
               value={form.notes}
-              onChange={update('notes')}
+              onChange={(e) => change('notes', e.target.value)}
               rows={3}
               maxLength={500}
               className="w-full rounded-sm border border-ink/15 bg-white p-4 text-sm text-ink outline-none transition focus:border-gold"

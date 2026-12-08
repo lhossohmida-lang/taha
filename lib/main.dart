@@ -17,6 +17,7 @@ import 'shared/widgets/app_lock_screen.dart';
 import 'features/employees/data/employee_repository.dart';
 import 'shared/services/badge_scan.dart';
 import 'shared/services/device_mode.dart';
+import 'features/settings/data/print_design_repository.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -99,6 +100,8 @@ class _TahaBoutiqueAppState extends ConsumerState<TahaBoutiqueApp> {
     if (storeId != null && storeId.isNotEmpty) {
       // نُبقي قائمة العمال محمّلة لقارئ البطاقات.
       ref.listen(employeesListProvider, (_, _) {});
+      // وتصميم الوصل والتيكت جاهز قبل أول طباعة.
+      ref.listen(printDesignProvider, (_, _) {});
     }
 
     // قفل التطبيق يسبق كل شيء — قبل الموجّه وقبل أي بيانات.

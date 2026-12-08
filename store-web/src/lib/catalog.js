@@ -16,7 +16,16 @@ export const DEFAULT_SETTINGS = {
   title: 'تشكيلة 2027',
   subtitle:
     'ألبسة نسائية شرعية بخامات مريحة وألوان هادئة، من محل طه بعين التوتة. التوصيل لكل ولايات الجزائر.',
+  // كل كم ثانية ينتقل العرض وحده إلى الموديل التالي. 0 = لا ينتقل وحده.
+  autoplay: 2,
 };
+
+/** مدة الانتقال التلقائي بالثواني من قيمة محفوظة (قديمة أو مكتوبة باليد). */
+export function autoplaySeconds(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return DEFAULT_SETTINGS.autoplay;
+  return n <= 0 ? 0 : Math.min(60, Math.max(1, n));
+}
 
 /**
  * تحويل رابط Cloudinary إلى نسخة مُحسَّنة (حجم + صيغة تلقائية).
@@ -37,12 +46,18 @@ export function absoluteUrl(url) {
 const strings = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x) : []);
 const unique = (list) => [...new Set(list.map((x) => x.trim()).filter(Boolean))];
 
-/** القوام: {url, w, h, color} — color اسم لون المنتج في هذه الصورة (اختياري). */
+const GIF = /\.gif($|\?)/i;
+
+/**
+ * القوام: {url, w, h, color, anim} — color اسم لون المنتج في هذه الصورة
+ * (اختياري)، وanim صورة متحركة لم تُقصّ خلفيتها.
+ */
 const toFigure = (f) => ({
   url: f.url,
   w: Number(f.w) || 0,
   h: Number(f.h) || 0,
   color: typeof f.color === 'string' ? f.color.trim() : '',
+  anim: f.anim === true || GIF.test(f.url),
 });
 
 export function normalizeLook(id, d = {}) {
@@ -66,8 +81,13 @@ export function normalizeLook(id, d = {}) {
     gallery: images,
     // ما تراه الزبونة: صور العرض ثم القوامات.
     images: [...images, ...figures.map((f) => f.url)],
+    // الصور المتحركة: خلفيتها باقية، فتُمزج مع خلفية الصفحة (mix-blend-mode).
+    animated: [...images.filter((u) => GIF.test(u)), ...figures.filter((f) => f.anim).map((f) => f.url)],
   };
 }
+
+/** هل هذه الصورة من صور المنتج المتحركة؟ */
+export const isAnimatedImage = (look, url) => Boolean(url) && (look?.animated || []).includes(url);
 
 /** صورة لون معيّن من المنتج، أو '' إن لم تكن له صورة. */
 export const colorImage = (look, color) =>
@@ -103,11 +123,12 @@ export function lookDocument(look) {
     colors: unique([...(look.colors || []), ...(look.figures || []).map((f) => f.color || '')]),
     inStock: look.inStock !== false,
     hidden: look.hidden === true,
-    figures: (look.figures || []).map(({ url, w, h, color }) => ({
+    figures: (look.figures || []).map(({ url, w, h, color, anim }) => ({
       url,
       w: w || 0,
       h: h || 0,
       ...(color?.trim() ? { color: color.trim() } : {}),
+      ...(anim ? { anim: true } : {}),
     })),
     images: look.images || [],
     pieces: (look.pieces || [])

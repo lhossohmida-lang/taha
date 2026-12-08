@@ -6,6 +6,7 @@ import '../../../../shared/services/print_queue_service.dart';
 import '../../../../shared/services/remote_print.dart';
 import '../../domain/models/product_model.dart';
 import '../../utils/print_helper.dart';
+import '../../../settings/data/print_design_repository.dart';
 
 /// بطاقة صغيرة تسأل عن عدد التيكتات قبل الطباعة.
 Future<void> showPrintTicketDialog(
@@ -66,6 +67,7 @@ class _PrintTicketDialogState extends ConsumerState<_PrintTicketDialog> {
           widget.product,
           settings: ref.read(printSettingsProvider),
           copies: _copies,
+          design: ref.read(printDesignProvider),
         ),
       );
       if (mounted) {

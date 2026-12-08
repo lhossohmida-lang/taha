@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useDoubleTap, useQuickOrder } from '../components/QuickOrder';
 import SiteHeader from '../components/SiteHeader';
 import {
   absoluteUrl,
+  autoplaySeconds,
   formatPrice,
+  isAnimatedImage,
   optimizedImage,
   productPath,
   useCatalog,
@@ -23,6 +26,7 @@ const only = (list) => (list.length === 1 ? list[0] : '');
 
 function Stage({ lineup, settings, position }) {
   const { slots, cards, starts } = lineup;
+  const autoplay = autoplaySeconds(settings.autoplay);
   const stage = useRef(null);
   const rail = useRef(null);
   const ring = useRef(null);
@@ -34,6 +38,8 @@ function Stage({ lineup, settings, position }) {
   const controls = useRef(null);
   const { addItem, toggleFavorite, isFavorite } = useCart();
   const navigate = useNavigate();
+  const quickOrder = useQuickOrder();
+  const tapLink = useDoubleTap();
 
   const variantOf = (i) => slots[i].variants[picked[i] ?? 0] || slots[i].figure;
   /** صورة البطاقة ولونها الآن: القطعة كما هي، والموديل بلونه المختار. */
@@ -42,6 +48,20 @@ function Stage({ lineup, settings, position }) {
     const v = variantOf(card.slot);
     return { image: v.url, color: v.color };
   };
+
+  /** طلب سريع لعارضة: المنتج كله باللون الظاهر عليها الآن. */
+  const openSlot = (i) => quickOrder({ look: slots[i].look, color: variantOf(i).color });
+  /** طلب سريع لبطاقة: قطعة من الإطلالة، أو الموديل بلونه الظاهر. */
+  const openCard = (card) =>
+    card.isPiece
+      ? quickOrder({
+          look: card.look,
+          piece: { id: card.id, name: card.name, price: card.price, image: card.image },
+        })
+      : quickOrder({ look: card.look, color: view(card).color });
+  // المحرك يبدأ مرة واحدة، فيقرأ آخر نسخة من الدالة (اللون المختار يتغيّر).
+  const openRef = useRef(openSlot);
+  openRef.current = openSlot;
 
   useEffect(
     () =>
@@ -53,9 +73,11 @@ function Stage({ lineup, settings, position }) {
         starts,
         position,
         onFront: setFront,
+        onOpen: (i) => openRef.current(i),
         controls,
+        autoplay,
       }),
-    [starts, position],
+    [starts, position, autoplay],
   );
 
   /** لون آخر لنفس المنتج: العارضة تدور حول نفسها ويتبدّل اللون. */
@@ -111,7 +133,7 @@ function Stage({ lineup, settings, position }) {
         <div className="line">
           {slots.map((slot, i) => (
             <div
-              className="m"
+              className={variantOf(i).anim ? 'm anim' : 'm'}
               data-i={i}
               data-ratio={slot.figure.w && slot.figure.h ? slot.figure.w / slot.figure.h : undefined}
               key={i}
@@ -157,6 +179,9 @@ function Stage({ lineup, settings, position }) {
           <Link className="shop" dir="rtl" to={productPath(current.look, currentVariant.color)}>
             تسوّقي هذه الإطلالة
           </Link>
+          <p className="hint" dir="rtl">
+            اضغطي مرتين على الموديل للطلب السريع
+          </p>
         </div>
         <div className="ring" ref={ring} />
       </section>
@@ -177,11 +202,24 @@ function Stage({ lineup, settings, position }) {
                 <path d={HEART} />
               </svg>
             </button>
-            <Link className="shot" to={productPath(card.look, shown.color)} tabIndex={-1} draggable={false}>
+            <Link
+              className="shot"
+              to={productPath(card.look, shown.color)}
+              onClick={tapLink(i, productPath(card.look, shown.color), () => openCard(card))}
+              tabIndex={-1}
+              draggable={false}
+            >
               {/* لون جديد: الصورة تُركَّب من جديد فتدخل دائرةً */}
               <img
                 key={shown.image}
-                className={!card.isPiece && picked[card.slot] !== undefined ? 'turned' : undefined}
+                className={
+                  [
+                    !card.isPiece && picked[card.slot] !== undefined && 'turned',
+                    isAnimatedImage(card.look, shown.image) && 'anim',
+                  ]
+                    .filter(Boolean)
+                    .join(' ') || undefined
+                }
                 src={optimizedImage(shown.image, 500)}
                 alt={card.name}
                 draggable={false}

@@ -3,9 +3,11 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../../../core/constants/app_constants.dart';
+import '../../../shared/utils/design_pdf.dart';
 import '../../../shared/utils/pdf_fonts.dart';
 import '../../../shared/utils/print_service.dart';
 import '../../../shared/utils/receipt_service.dart' show PreparedDocument;
+import '../../settings/domain/models/print_design.dart';
 import '../../settings/domain/models/print_settings.dart';
 import '../domain/models/product_model.dart';
 
@@ -120,15 +122,31 @@ class PrintHelper {
         marginAll: 0,
       );
 
+  /// قيم متغيّرات تصميم التيكت لهذا المنتج.
+  static Map<String, String> designValues(Product product) => {
+        TicketField.store: AppConstants.storeDisplayName,
+        TicketField.name: product.name,
+        TicketField.code: product.barcode,
+        TicketField.price: '${product.sellPrice.toStringAsFixed(2)} DA',
+        TicketField.category: product.category,
+      };
+
   /// يبني تيكت الباركود ليملأ الملصق تماماً ويكون المحتوى في وسطه.
   ///
   /// [copies] عدد النسخ — كل نسخة صفحة مستقلّة بنفس المقاس.
+  /// [design] تصميم المالك إن كان مفعّلاً، وإلا الشكل الكلاسيكي.
   static Future<PreparedDocument> buildBarcodeTicket(
     Product product, {
     required PrintSettings settings,
     int copies = 1,
+    PrintDesign? design,
   }) async {
-    final theme = await PdfFonts.theme();
+    final custom = design != null && design.ticket.enabled ? design : null;
+    final theme = await PdfFonts.theme(PrintFont.of(custom?.ticket.font));
+    final fonts = custom == null
+        ? const <String, PdfFontPair>{}
+        : await PdfFonts.forIds(
+            [custom.ticket.font, for (final i in custom.ticket.items) i.font]);
     final doc = pw.Document();
     final format = ticketFormat(settings);
     final margin = mmToPt(settings.ticketMarginMm);
@@ -141,6 +159,18 @@ class PrintHelper {
       labelWidthMm: settings.ticketWidthMm,
       dpi: settings.ticketDpi,
     );
+
+    pw.Widget barcodeOf(double height) => pw.SizedBox(
+          width: barcodeWidth,
+          height: height,
+          child: pw.BarcodeWidget(
+            barcode: bc.Barcode.code128(),
+            data: product.barcode,
+            drawText: false,
+            margin: pw.EdgeInsets.zero,
+          ),
+        );
+
 
     pw.Widget buildContent() {
       return pw.Stack(
@@ -168,7 +198,18 @@ class PrintHelper {
               top: margin + mmToPt(settings.ticketOffsetYMm),
               bottom: margin - mmToPt(settings.ticketOffsetYMm),
             ),
-            child: pw.Column(
+            child: custom != null
+                ? designZonePdf(
+                    width: format.width - 2 * margin,
+                    height: labelHeight - 2 * margin,
+                    items: custom.ticket.withBarcode,
+                    values: designValues(product),
+                    fonts: fonts,
+                    font: custom.ticket.font,
+                    logo: custom.logoBytes,
+                    barcode: barcodeOf,
+                  )
+                : pw.Column(
               // المحتوى في وسط الملصق رأسياً وأفقياً، لا في زاويته.
               mainAxisAlignment: pw.MainAxisAlignment.center,
               crossAxisAlignment: pw.CrossAxisAlignment.center,
@@ -265,8 +306,10 @@ class PrintHelper {
     Product product, {
     required PrintSettings settings,
     int copies = 1,
+    PrintDesign? design,
   }) async {
-    final doc = await buildBarcodeTicket(product, settings: settings, copies: copies);
+    final doc = await buildBarcodeTicket(product,
+        settings: settings, copies: copies, design: design);
     return PrintService.printPdf(
       bytes: doc.bytes,
       name: 'Ticket_${product.barcode}',

@@ -17,6 +17,7 @@ import '../../../../shared/widgets/invoice_preview_dialog.dart';
 import '../../../settings/data/settings_repository.dart';
 import '../widgets/stat_cards_grid.dart';
 import '../../../sales/presentation/widgets/refund_summary.dart';
+import '../../../settings/data/print_design_repository.dart';
 
 class ReportsScreen extends ConsumerStatefulWidget {
   const ReportsScreen({super.key});
@@ -691,6 +692,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       final silent = await ReceiptService.printReceipt(
         sale,
         settings: ref.read(printSettingsProvider),
+        design: ref.read(printDesignProvider),
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(

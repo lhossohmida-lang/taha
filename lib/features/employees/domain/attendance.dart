@@ -97,10 +97,95 @@ ScanOutcome applyScan(AttendanceDay? day, DateTime now) {
   return ScanOutcome(ScanKind.checkIn, AttendanceSession(now));
 }
 
+/// مدّة اليوم ونصف اليوم بالساعات، يضبطها المالك في الإعدادات.
+///
+/// [fullDay] = 0 ⇒ القاعدة معطّلة: يُحسب الحضور بالصباح والمساء كما كان.
+class WorkHours {
+  final double fullDay;
+  final double halfDay;
+
+  const WorkHours({this.fullDay = 0, this.halfDay = 0});
+
+  bool get enabled => fullDay > 0;
+
+  /// كم يوماً تساوي هذه المدّة: 1 أو 0.5 أو 0.
+  double credit(Duration worked) {
+    if (!enabled) return 0;
+    final hours = worked.inMinutes / 60;
+    if (hours >= fullDay) return 1;
+    if (halfDay > 0 && halfDay < fullDay && hours >= halfDay) return 0.5;
+    return 0;
+  }
+}
+
+/// نهاية الحصّة في الحساب: خروجها، أو «الآن» إن كانت مفتوحة اليوم.
+///
+/// حصّة مفتوحة من يوم مضى (نسي العامل تمرير الخروج) لا تُحسب حتى يُسجَّل
+/// خروجها يدوياً، كي لا تُعدّ ساعات لم يعملها.
+DateTime? _end(AttendanceSession s, DateTime now) {
+  final out = s.checkOut;
+  if (out != null) return out;
+  final sameDay = s.checkIn.year == now.year &&
+      s.checkIn.month == now.month &&
+      s.checkIn.day == now.day;
+  return sameDay ? now : null;
+}
+
+Duration _between(DateTime from, DateTime to) =>
+    to.isAfter(from) ? to.difference(from) : Duration.zero;
+
+/// مجموع مدّة العمل في يوم.
+Duration workedTime(AttendanceDay? day, DateTime now) {
+  var total = Duration.zero;
+  for (final s in day?.sessions ?? const <AttendanceSession>[]) {
+    final end = _end(s, now);
+    if (end != null) total += _between(s.checkIn, end);
+  }
+  return total;
+}
+
+/// المدّة قبل بداية المساء وبعدها، لمعرفة أيّ نصف يُحسب في نصف اليوم.
+(Duration, Duration) _splitWorked(AttendanceDay day, DateTime now) {
+  var am = Duration.zero;
+  var pm = Duration.zero;
+  for (final s in day.sessions) {
+    final end = _end(s, now);
+    if (end == null) continue;
+    final noon = DateTime(
+        s.checkIn.year, s.checkIn.month, s.checkIn.day, kEveningStartHour);
+    final cut = s.checkIn.isAfter(noon) ? s.checkIn : noon;
+    am += _between(s.checkIn, end.isBefore(noon) ? end : noon);
+    pm += _between(cut, end);
+  }
+  return (am, pm);
+}
+
+/// أيّ نصفي اليوم يُحسبان حضوراً.
+///
+/// بلا قاعدة ساعات: من حضر في الفترة. بالقاعدة: يوم كامل ⇒ النصفان،
+/// نصف يوم ⇒ النصف الذي عمل فيه أكثر، وأقلّ من ذلك ⇒ لا شيء.
+({bool morning, bool evening}) presence(
+    AttendanceDay? day, WorkHours hours, DateTime now) {
+  if (day == null) return (morning: false, evening: false);
+  if (!hours.enabled) return (morning: day.morning, evening: day.evening);
+  final credit = hours.credit(workedTime(day, now));
+  if (credit >= 1) return (morning: true, evening: true);
+  if (credit <= 0) return (morning: false, evening: false);
+  final (am, pm) = _splitWorked(day, now);
+  return am >= pm
+      ? (morning: true, evening: false)
+      : (morning: false, evening: true);
+}
+
+/// «7:30» — ساعات ودقائق.
+String formatWorked(Duration d) =>
+    '${d.inHours}:${(d.inMinutes % 60).toString().padLeft(2, '0')}';
+
 enum HalfState { present, absent, off, pending }
 
 /// حالة نصف يوم في التقويم.
 ///
+/// [hours] تقرّر متى يُعدّ النصف حضوراً (انظر [presence]).
 /// الغياب لا يُحسب قبل [since] (تاريخ إصدار البطاقة)، ولا في فترة خارج
 /// برنامج العامل، ولا في اليوم الجاري لأنه لم ينتهِ.
 HalfState halfState({
@@ -110,9 +195,10 @@ HalfState halfState({
   required List<String> shifts,
   required DateTime now,
   required DateTime? since,
+  WorkHours hours = const WorkHours(),
 }) {
-  final present = evening ? day?.evening : day?.morning;
-  if (present == true) return HalfState.present;
+  final p = presence(day, hours, now);
+  if (evening ? p.evening : p.morning) return HalfState.present;
 
   final today = DateTime(now.year, now.month, now.day);
   if (!date.isBefore(today)) return HalfState.pending;

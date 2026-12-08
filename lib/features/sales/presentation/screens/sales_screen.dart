@@ -38,6 +38,7 @@ import '../../../reservations/presentation/providers/reservation_provider.dart';
 import '../../../reports/presentation/screens/product_history_screen.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
+import '../../../settings/data/print_design_repository.dart';
 
 class SalesScreen extends ConsumerStatefulWidget {
   const SalesScreen({super.key});
@@ -731,6 +732,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
           settings: ref.read(printSettingsProvider),
           title: title,
           extraTotals: extraTotals,
+          design: ref.read(printDesignProvider),
         ),
       );
       if (mounted && where != PrintTarget.local) {

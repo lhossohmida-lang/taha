@@ -28,7 +28,21 @@ export function cardOffset(p, starts, total) {
   return index(a) + (index(a + 1) - index(a)) * (p - a);
 }
 
-export function startRunway({ stage, rail, ring, roll, starts, position, onFront, controls }) {
+// بعد أن تلمس الزبونة العرض ينتظر الانتقال التلقائي هذه المدة.
+const IDLE_AFTER_TOUCH = 6000;
+
+export function startRunway({
+  stage,
+  rail,
+  ring,
+  roll,
+  starts,
+  position,
+  onFront,
+  onOpen,
+  controls,
+  autoplay = 0,
+}) {
   const models = [...stage.querySelectorAll('.m')];
   const cards = [...rail.querySelectorAll('.card')];
   const N = models.length;
@@ -56,6 +70,11 @@ export function startRunway({ stage, rail, ring, roll, starts, position, onFront
   let st = 0;
   let moved = 0;
   let wheelT = 0;
+  let tap = null; // آخر ضغطة على عارضة: {i, t}
+  let quietUntil = 0; // لا انتقال تلقائي قبل هذه اللحظة
+  const touched = () => {
+    quietUntil = performance.now() + IDLE_AFTER_TOUCH;
+  };
 
   function size() {
     W = stage.clientWidth;
@@ -161,6 +180,7 @@ export function startRunway({ stage, rail, ring, roll, starts, position, onFront
     target = st + dx / pull();
   };
   const onDown = (e) => {
+    touched();
     if (e.target.closest('a, button')) return;
     down = true;
     sx = e.clientX;
@@ -177,6 +197,15 @@ export function startRunway({ stage, rail, ring, roll, starts, position, onFront
       const hit = document
         .elementsFromPoint(e.clientX, e.clientY)
         .find((x) => x.classList && x.classList.contains('m'));
+      // ضغطتان متتاليتان: طلب سريع للعارضة التي ضُغطت أولاً (وقد تقدّمت للأمام).
+      const now = performance.now();
+      if (tap && now - tap.t < 380) {
+        const i = tap.i;
+        tap = null;
+        onOpen?.(i);
+        return;
+      }
+      tap = hit ? { i: Number(hit.dataset.i), t: now } : null;
       if (hit) {
         const d = Math.round(wrap(Number(hit.dataset.i) - target, N));
         if (d > 0 && d < N) target = Math.round(target) + d;
@@ -185,6 +214,7 @@ export function startRunway({ stage, rail, ring, roll, starts, position, onFront
   };
   const onWheel = (e) => {
     e.preventDefault();
+    touched();
     target += clamp(e.deltaY + e.deltaX, -120, 120) / 420;
     clearTimeout(wheelT);
     wheelT = setTimeout(() => {
@@ -192,12 +222,21 @@ export function startRunway({ stage, rail, ring, roll, starts, position, onFront
     }, 150);
   };
   const onKey = (e) => {
+    // الكتابة في حقل أو لوحة مفتوحة لا تحرّك المنصة.
+    if (e.target.closest?.('input, textarea, select') || document.querySelector('[aria-modal="true"]')) return;
+    if (e.key === 'Enter' && e.target === stage) {
+      e.preventDefault();
+      onOpen?.(wrap(Math.round(target), N));
+      return;
+    }
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
       e.preventDefault();
+      touched();
       target = Math.round(target) + 1;
     }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
       e.preventDefault();
+      touched();
       target = Math.round(target) - 1;
     }
   };
@@ -209,7 +248,23 @@ export function startRunway({ stage, rail, ring, roll, starts, position, onFront
     size();
   };
 
+  /**
+   * الانتقال التلقائي: كل [autoplay] ثانية تتقدّم العارضات خطوة. يتوقّف حين
+   * تسحب الزبونة أو تمرّر أو تضغط، وحين تكون لوحة مفتوحة أو المنصة مركّزة
+   * بلوحة المفاتيح، ولمن طلب تقليل الحركة من نظامه.
+   */
+  const advance = () => {
+    if (down || document.hidden || performance.now() < quietUntil) return;
+    const focused = document.activeElement;
+    // تركيز بلوحة المفاتيح فقط (الضغط بالفأرة يركّز المنصة أيضاً).
+    if (stage.contains(focused) && focused.matches?.(':focus-visible')) return;
+    if (document.querySelector('[aria-modal="true"]')) return;
+    target = Math.round(target) + 1;
+  };
+  const auto = autoplay > 0 && !calm ? setInterval(advance, autoplay * 1000) : 0;
+
   stage.addEventListener('pointerenter', onEnter);
+  rail.addEventListener('pointerdown', touched);
   stage.addEventListener('pointerleave', onLeave);
   stage.addEventListener('pointermove', onMove);
   stage.addEventListener('pointerdown', onDown);
@@ -231,6 +286,8 @@ export function startRunway({ stage, rail, ring, roll, starts, position, onFront
   return () => {
     cancelAnimationFrame(raf);
     clearTimeout(wheelT);
+    clearInterval(auto);
+    rail.removeEventListener('pointerdown', touched);
     observer.disconnect();
     stage.removeEventListener('pointerenter', onEnter);
     stage.removeEventListener('pointerleave', onLeave);

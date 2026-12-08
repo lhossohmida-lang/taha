@@ -5,7 +5,9 @@ import 'package:pdf/widgets.dart' as pw;
 
 import '../../core/constants/app_constants.dart';
 import '../../features/sales/domain/models/sale_model.dart';
+import '../../features/settings/domain/models/print_design.dart';
 import '../../features/settings/domain/models/print_settings.dart';
+import 'design_pdf.dart';
 import 'pdf_fonts.dart';
 import 'print_service.dart';
 
@@ -31,6 +33,22 @@ class ReceiptService {
     return (id.length >= 8 ? id.substring(0, 8) : id).toUpperCase();
   }
 
+  /// قيم متغيّرات تصميم الوصل لهذه الفاتورة.
+  static Map<String, String> designValues(Sale sale, String title) {
+    final customer = sale.customerName?.trim() ?? '';
+    return {
+      ReceiptField.store: AppConstants.storeDisplayName,
+      ReceiptField.title: title,
+      ReceiptField.invoice: invoiceNumber(sale),
+      ReceiptField.date: _dateFormat.format(sale.timestamp),
+      ReceiptField.customer: customer,
+      ReceiptField.vip:
+          customer.isNotEmpty && sale.customerIsVip ? 'زبون VIP' : '',
+      ReceiptField.payment: sale.paymentMethod,
+      ReceiptField.total: '${_money(sale.totalAmount)} د.ج',
+    };
+  }
+
   /// يبني الوصل ويرجع طول الورقة الحقيقي.
   ///
   /// نمرّر ارتفاعاً لا نهائياً فتحسبه حزمة pdf من المحتوى، ثم نقرأ القيمة
@@ -41,8 +59,33 @@ class ReceiptService {
     required PrintSettings settings,
     String title = 'وصل بيع',
     List<MapEntry<String, String>> extraTotals = const [],
+    PrintDesign? design,
   }) async {
-    final theme = await PdfFonts.theme();
+    final custom = design != null && design.receipt.enabled ? design : null;
+    // خط الوصل كله من التصميم (الجدول والمجاميع أيضاً).
+    final theme = await PdfFonts.theme(PrintFont.of(custom?.receipt.font));
+    // الخطوط الأخرى أعرض من أميري: عمود الكمية يتّسع كي لا ينكسر عنوانه.
+    final wideColumns =
+        custom != null && PrintFont.of(custom.receipt.font) != PrintFont.amiri;
+    final fonts = custom == null
+        ? const <String, PdfFontPair>{}
+        : await PdfFonts.forIds([
+            custom.receipt.font,
+            for (final z in [custom.receipt.header, custom.receipt.footer])
+              for (final i in z.items) i.font,
+          ]);
+    final contentWidth = mmToPt(settings.receiptWidthMm -
+        settings.receiptMarginLeftMm -
+        settings.receiptMarginRightMm);
+    pw.Widget zone(DesignZone z) => designZonePdf(
+          width: contentWidth,
+          height: mmToPt(z.heightMm),
+          items: z.items,
+          values: designValues(sale, title),
+          fonts: fonts,
+          font: custom?.receipt.font ?? 'amiri',
+          logo: custom?.logoBytes,
+        );
     final doc = pw.Document();
 
     final scale = settings.receiptFontScale;
@@ -69,6 +112,9 @@ class ReceiptService {
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           mainAxisSize: pw.MainAxisSize.min,
           children: [
+            if (custom != null) ...[
+              if (custom.receipt.header.heightMm > 0) zone(custom.receipt.header),
+            ] else ...[
             pw.Center(
               child: pw.Text(
                 AppConstants.storeDisplayName,
@@ -99,12 +145,14 @@ class ReceiptService {
                 ),
               ),
             _infoLine('طريقة الدفع', sale.paymentMethod, fs),
+            ],
 
             pw.SizedBox(height: 3),
             _divider(),
             pw.SizedBox(height: 2),
 
-            _itemRow('المنتج', 'الكمية', 'السعر', 'المجموع', fs, bold: true),
+            _itemRow('المنتج', 'الكمية', 'السعر', 'المجموع', fs,
+                bold: true, wide: wideColumns),
             pw.SizedBox(height: 1.5),
             _divider(dashed: true),
             pw.SizedBox(height: 1.5),
@@ -118,6 +166,7 @@ class ReceiptService {
                   _money(item.unitPrice),
                   _money(item.total),
                   fs,
+                  wide: wideColumns,
                 ),
               ),
             ),
@@ -142,11 +191,18 @@ class ReceiptService {
               ...extraTotals.map((e) => _totalLine(e.key, e.value, fs)),
             ],
 
-            pw.SizedBox(height: 7),
-            pw.Center(
-              child: pw.Text('شكرًا لتسوقكم معنا',
-                  style: pw.TextStyle(fontSize: fs(9), fontWeight: pw.FontWeight.bold)),
-            ),
+            if (custom != null) ...[
+              if (custom.receipt.footer.heightMm > 0) ...[
+                pw.SizedBox(height: 3),
+                zone(custom.receipt.footer),
+              ],
+            ] else ...[
+              pw.SizedBox(height: 7),
+              pw.Center(
+                child: pw.Text('شكرًا لتسوقكم معنا',
+                    style: pw.TextStyle(fontSize: fs(9), fontWeight: pw.FontWeight.bold)),
+              ),
+            ],
           ],
         );
       },
@@ -166,9 +222,13 @@ class ReceiptService {
     required PrintSettings settings,
     String title = 'وصل بيع',
     List<MapEntry<String, String>> extraTotals = const [],
+    PrintDesign? design,
   }) async {
     final doc = await buildReceipt(sale,
-        settings: settings, title: title, extraTotals: extraTotals);
+        settings: settings,
+        title: title,
+        extraTotals: extraTotals,
+        design: design);
     return PrintService.printPdf(
       bytes: doc.bytes,
       name: 'Facture_${invoiceNumber(sale)}',
@@ -205,6 +265,7 @@ class ReceiptService {
     String total,
     double Function(double) fs, {
     bool bold = false,
+    bool wide = false,
   }) {
     final style = pw.TextStyle(
       fontSize: fs(8.5),
@@ -216,10 +277,10 @@ class ReceiptService {
         pw.Expanded(child: pw.Text(name, style: style, maxLines: 2)),
         pw.SizedBox(width: 3),
         pw.SizedBox(
-            width: fs(20),
+            width: fs(wide ? 27 : 20),
             child: pw.Text(qty, style: style, textAlign: pw.TextAlign.center)),
         pw.SizedBox(
-            width: fs(38),
+            width: fs(wide ? 36 : 38),
             child: pw.Text(price, style: style, textAlign: pw.TextAlign.center)),
         pw.SizedBox(
             width: fs(42),

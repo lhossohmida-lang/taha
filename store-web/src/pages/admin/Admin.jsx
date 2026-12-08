@@ -10,6 +10,7 @@ import { db, STORE_ID } from '../../firebase';
 import { auth } from '../../lib/auth';
 import {
   absoluteUrl,
+  autoplaySeconds,
   formatPrice,
   lookDocument,
   looksRef,
@@ -87,7 +88,11 @@ function Settings() {
   const save = async () => {
     setMessage('');
     try {
-      await setDoc(settingsRef(), { title: value.title.trim(), subtitle: value.subtitle.trim() });
+      await setDoc(settingsRef(), {
+        title: value.title.trim(),
+        subtitle: value.subtitle.trim(),
+        autoplay: autoplaySeconds(value.autoplay),
+      });
       setDraft(null);
       setMessage('حُفظ');
     } catch (err) {
@@ -97,7 +102,7 @@ function Settings() {
 
   return (
     <details className="rounded-lg bg-white p-4 shadow-sm">
-      <summary className="cursor-pointer text-sm font-bold text-ink">عنوان الصفحة الرئيسية</summary>
+      <summary className="cursor-pointer text-sm font-bold text-ink">عنوان الصفحة الرئيسية وحركة العرض</summary>
       <div className="mt-3 space-y-2">
         <input className={input} value={value.title} onChange={(e) => setDraft({ ...value, title: e.target.value })} />
         <textarea
@@ -106,8 +111,22 @@ function Settings() {
           value={value.subtitle}
           onChange={(e) => setDraft({ ...value, subtitle: e.target.value })}
         />
+        <label className="block text-sm text-ink">
+          ينتقل العرض وحده إلى الموديل التالي كل (ثوانٍ)
+          <input
+            className={`${input} mt-1 max-w-32`}
+            type="number"
+            inputMode="decimal"
+            min="0"
+            max="60"
+            step="0.5"
+            value={value.autoplay}
+            onChange={(e) => setDraft({ ...value, autoplay: e.target.value })}
+          />
+          <span className="mt-1 block text-xs text-muted">0 = لا ينتقل إلا حين تحرّكه الزبونة.</span>
+        </label>
         <button type="button" onClick={save} className="rounded bg-ink px-5 py-2 text-sm text-white">
-          حفظ العنوان
+          حفظ
         </button>
         {message && <span className="ms-3 text-sm text-muted">{message}</span>}
       </div>

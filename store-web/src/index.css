@@ -61,3 +61,37 @@
     font-size: 16px !important;
   }
 }
+
+/* الطلب السريع: لوحة تصعد من الأسفل على الهاتف، وتنزلق من الجانب على الحاسوب. */
+.qo-back {
+  animation: qo-fade 0.22s ease;
+}
+.qo-panel {
+  animation: qo-up 0.34s cubic-bezier(0.2, 0.75, 0.25, 1);
+}
+@media (min-width: 768px) {
+  .qo-panel {
+    animation-name: qo-side;
+  }
+}
+@keyframes qo-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes qo-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes qo-side {
+  from {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .qo-back,
+  .qo-panel {
+    animation: none;
+  }
+}

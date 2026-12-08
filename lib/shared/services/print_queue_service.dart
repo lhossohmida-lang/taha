@@ -14,6 +14,7 @@ import '../../features/sales/data/pos_sync_service.dart' show posDeviceId;
 import '../../features/sales/domain/models/sale_model.dart';
 import '../../features/settings/data/settings_repository.dart';
 import '../utils/receipt_service.dart';
+import '../../features/settings/data/print_design_repository.dart';
 
 /// أنواع أوامر الطباعة التي يمكن إرسالها إلى حاسوب المحل.
 class PrintJobKind {
@@ -196,6 +197,7 @@ class PrintQueueWorker {
 
   Future<void> _print(Map<String, dynamic> data) async {
     final settings = ref.read(printSettingsProvider);
+    final design = ref.read(printDesignProvider);
     final storeId = ref.read(storeIdProvider) ?? '';
     final store = FirebaseFirestore.instance.collection('stores').doc(storeId);
 
@@ -213,6 +215,7 @@ class PrintQueueWorker {
           sale,
           settings: settings,
           title: title.isEmpty ? 'وصل بيع' : title,
+          design: design,
         );
         break;
 
@@ -223,6 +226,7 @@ class PrintQueueWorker {
           Product.fromFirestore(doc),
           settings: settings,
           copies: copies,
+          design: design,
         );
         break;
 

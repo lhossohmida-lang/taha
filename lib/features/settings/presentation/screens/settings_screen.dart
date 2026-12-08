@@ -15,7 +15,9 @@ import '../../../sales/domain/models/sale_model.dart';
 import '../../data/settings_repository.dart';
 import '../../../../shared/widgets/device_mode_dialogs.dart';
 import '../widgets/printer_probe_card.dart';
+import 'print_designer_screen.dart';
 import '../../domain/models/print_settings.dart';
+import '../../data/print_design_repository.dart';
 
 const _gold = Color(0xFFC6A449);
 
@@ -115,9 +117,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     setState(() => _building = true);
     final settings = ref.read(printSettingsProvider);
     try {
-      final receipt = await ReceiptService.buildReceipt(_sampleSale, settings: settings);
-      final ticket =
-          await PrintHelper.buildBarcodeTicket(_sampleProduct, settings: settings);
+      final design = ref.read(printDesignProvider);
+      final receipt = await ReceiptService.buildReceipt(_sampleSale,
+          settings: settings, design: design);
+      final ticket = await PrintHelper.buildBarcodeTicket(_sampleProduct,
+          settings: settings, design: design);
 
       final receiptPng = await PrintService.rasterizeFirstPage(receipt.bytes, dpi: 200);
       final ticketPng = await PrintService.rasterizeFirstPage(ticket.bytes, dpi: 400);
@@ -142,6 +146,38 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  /// زرّ فتح المصمّم: كتابة حرّة تُسحب إلى أي مكان، وشعار.
+  Widget _designButton(DesignTarget target) {
+    final design = ref.watch(printDesignProvider);
+    final on = target == DesignTarget.receipt
+        ? design.receipt.enabled
+        : design.ticket.enabled;
+    final what = target == DesignTarget.receipt ? 'الوصل' : 'التيكت';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          alignment: AlignmentDirectional.centerStart,
+        ),
+        icon: const Icon(Icons.design_services_outlined),
+        label: Text(on
+            ? 'تصميم $what: مفعّل — اضغط للتعديل'
+            : 'صمّم $what بنفسك: كتابة حرّة وشعار'),
+        onPressed: () async {
+          await Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => PrintDesignerScreen(
+              target: target,
+              sampleSale: _sampleSale,
+              sampleProduct: _sampleProduct,
+            ),
+          ));
+          if (mounted) _rebuildPreviews();
+        },
+      ),
+    );
+  }
+
   void _update(PrintSettings Function(PrintSettings) change) {
     final current = ref.read(printSettingsProvider);
     ref.read(printSettingsProvider.notifier).save(change(current));
@@ -160,6 +196,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         const SizedBox(height: 12),
         _VipSection(),
         const SizedBox(height: 12),
+        const WorkHoursSection(),
+        const SizedBox(height: 12),
         Card(
           child: ListTile(
             leading: const Icon(Icons.point_of_sale),
@@ -175,6 +213,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           subtitle: 'لفّة غير مقصوصة — الطول يُحسب تلقائياً بطول الوصل',
           icon: Icons.receipt_long,
           children: [
+            _designButton(DesignTarget.receipt),
             _printerPicker(
               label: 'طابعة الوصولات',
               value: settings.receiptPrinter,
@@ -203,7 +242,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             OutlinedButton.icon(
               onPressed: () async {
                 final ok = await ReceiptService.printReceipt(_sampleSale,
-                    settings: ref.read(printSettingsProvider), title: 'وصل تجريبي');
+                    settings: ref.read(printSettingsProvider),
+                    title: 'وصل تجريبي',
+                    design: ref.read(printDesignProvider));
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                     content: Text(ok ? 'أُرسل وصل تجريبي ✓' : 'فُتحت نافذة الطباعة'),
@@ -221,6 +262,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           subtitle: 'ملصق مقصوص — يُطبع بالمقاس تماماً',
           icon: Icons.qr_code_2,
           children: [
+            _designButton(DesignTarget.ticket),
             _printerPicker(
               label: 'طابعة الملصقات',
               value: settings.ticketPrinter,
@@ -299,7 +341,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             OutlinedButton.icon(
               onPressed: () async {
                 final ok = await PrintHelper.printBarcodeTicket(_sampleProduct,
-                    settings: ref.read(printSettingsProvider));
+                    settings: ref.read(printSettingsProvider),
+                    design: ref.read(printDesignProvider));
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                     content: Text(ok ? 'أُرسل ملصق تجريبي ✓' : 'فُتحت نافذة الطباعة'),
@@ -916,6 +959,82 @@ class _VipSection extends ConsumerWidget {
             max: 90,
             onChanged: (v) => ref.read(settingsRepositoryProvider).setVipDiscount(v),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// مدّة اليوم ونصف اليوم: منها يعرف التطبيق كم يوماً عمل كل عامل.
+class WorkHoursSection extends ConsumerWidget {
+  const WorkHoursSection({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hours = ref.watch(workHoursProvider);
+    SettingsRepository repo() => ref.read(settingsRepositoryProvider);
+    const teal = Color(0xFF0F766E);
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: teal.withOpacity(0.06),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: teal.withOpacity(0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.schedule, size: 18, color: teal),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text('دوام العمال',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'يجمع التطبيق ساعات كل عامل بين الدخول والخروج: من بلغ ساعات اليوم '
+            'الكامل يُحسب له يوم، ومن بلغ ساعات نصف اليوم يُحسب له نصف يوم، '
+            'وأقلّ من ذلك لا يُحسب. 0 = الحساب بالصباح والمساء كما كان.',
+            style: TextStyle(fontSize: 11, color: Colors.grey),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _NumberField(
+                  label: 'ساعات اليوم الكامل',
+                  value: hours.fullDay,
+                  min: 0,
+                  max: 24,
+                  onChanged: (v) => repo().setWorkHours(fullDay: v),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _NumberField(
+                  label: 'ساعات نصف اليوم',
+                  value: hours.halfDay,
+                  min: 0,
+                  max: 24,
+                  onChanged: (v) => repo().setWorkHours(halfDay: v),
+                ),
+              ),
+            ],
+          ),
+          if (hours.enabled &&
+              (hours.halfDay <= 0 || hours.halfDay >= hours.fullDay))
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text(
+                'نصف اليوم غير مفعّل: اجعله أكبر من 0 وأقلّ من اليوم الكامل.',
+                style: TextStyle(fontSize: 11, color: Colors.orange),
+              ),
+            ),
         ],
       ),
     );
