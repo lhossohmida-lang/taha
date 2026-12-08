@@ -1,12 +1,13 @@
 /**
  * Firebase — متجر «محل طه للألبسة النسائية الشرعية».
  *
- * يشير إلى نفس مشروع تطبيق المحل (taha-cff7d) لأنه مصدر البيانات.
- * المتجر يقرأ من publicCatalog فقط (مرآة عامة بلا سعر شراء ولا مورّد)،
- * ويكتب في publicOrders فقط. لا يصل أبداً إلى stores/** الخاصة.
+ * نفس مشروع تطبيق المحل (taha-cff7d) لأن الطلبيات تذهب إليه.
+ * تصاميم المتجر مستقلّة عن مخزون التطبيق: webStore/{storeId}/** يكتبها صاحب
+ * الموقع من صفحة /admin. الزبونة تقرأها وتكتب في publicOrders فقط.
+ * لا يصل الموقع أبداً إلى stores/** الخاصة.
  */
 import { initializeApp } from 'firebase/app';
-import { getFirestore } from 'firebase/firestore';
+import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -19,6 +20,18 @@ const firebaseConfig = {
 
 export const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app);
+
+/** للتجربة على المحاكي المحلي فقط (vite --mode emulator). */
+export const USE_EMULATORS = import.meta.env.VITE_USE_EMULATORS === '1';
+if (USE_EMULATORS) connectFirestoreEmulator(db, '127.0.0.1', 8089);
+
+// رفع صور التصاميم: Cloudinary بإعداد رفع غير موقّع (قيم عامة بطبيعتها،
+// وهي نفسها المستعملة في تطبيق المحل).
+export const CLOUDINARY_CLOUD = import.meta.env.VITE_CLOUDINARY_CLOUD || 'klupmytb';
+export const CLOUDINARY_PRESET = import.meta.env.VITE_CLOUDINARY_PRESET || 'tahaaa';
+export const UPLOAD_URL =
+  (USE_EMULATORS && import.meta.env.VITE_UPLOAD_URL) ||
+  `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD}/image/upload`;
 
 export const STORE_ID = import.meta.env.VITE_STORE_ID;
 // الرقم بصيغة دولية بلا + (wa.me لا يقبل الصفر الأول ولا الرموز).

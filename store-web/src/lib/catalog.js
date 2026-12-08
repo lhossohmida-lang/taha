@@ -1,39 +1,134 @@
 /**
- * قراءة الكتالوج العام حيّاً.
+ * تصاميم المتجر.
  *
- * المصدر: publicCatalog/{storeId}/products — مرآة يكتبها تطبيق المحل عند كل
- * حفظ منتج. أي إضافة في المخزون تظهر هنا فوراً بلا إعادة تحميل.
+ * المصدر: webStore/{storeId}/looks — يكتبها صاحب الموقع من /admin، ولا علاقة
+ * لها بمخزون تطبيق المحل. أي تعديل يظهر للزبونات فوراً بلا إعادة تحميل.
  */
-import { collection, onSnapshot } from 'firebase/firestore';
+import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { useEffect, useMemo, useState } from 'react';
 import { db, STORE_ID } from '../firebase';
+import { SAMPLE_LOOKS } from './sample';
 
-/** تحويل رابط Cloudinary إلى نسخة مُحسَّنة (حجم + صيغة تلقائية). */
+export const looksRef = () => collection(db, 'webStore', STORE_ID, 'looks');
+export const settingsRef = () => doc(db, 'webStore', STORE_ID, 'meta', 'settings');
+
+export const DEFAULT_SETTINGS = {
+  title: 'تشكيلة 2027',
+  subtitle:
+    'ألبسة نسائية شرعية بخامات مريحة وألوان هادئة، من محل طه بعين التوتة. التوصيل لكل ولايات الجزائر.',
+};
+
+/**
+ * تحويل رابط Cloudinary إلى نسخة مُحسَّنة (حجم + صيغة تلقائية).
+ * c_limit: لا نكبّر صورة صغيرة. الشفافية محفوظة.
+ */
 export function optimizedImage(url, width = 600) {
   if (!url || typeof url !== 'string') return '';
   if (!url.includes('res.cloudinary.com') || !url.includes('/upload/')) return url;
-  return url.replace('/upload/', `/upload/w_${width},q_auto,f_auto/`);
+  return url.replace('/upload/', `/upload/c_limit,w_${width},q_auto,f_auto/`);
 }
 
-function normalize(docSnap) {
-  const d = docSnap.data() || {};
+/** رابط كامل يفهمه تطبيق المحل حين يعرض صورة الطلبية. */
+export function absoluteUrl(url) {
+  if (!url) return '';
+  return new URL(url, window.location.origin).href;
+}
+
+const strings = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x) : []);
+const unique = (list) => [...new Set(list.map((x) => x.trim()).filter(Boolean))];
+
+/** القوام: {url, w, h, color} — color اسم لون المنتج في هذه الصورة (اختياري). */
+const toFigure = (f) => ({
+  url: f.url,
+  w: Number(f.w) || 0,
+  h: Number(f.h) || 0,
+  color: typeof f.color === 'string' ? f.color.trim() : '',
+});
+
+export function normalizeLook(id, d = {}) {
+  const figures = (Array.isArray(d.figures) ? d.figures : []).filter((f) => f?.url).map(toFigure);
+  const images = strings(d.images);
   return {
-    id: docSnap.id,
+    id,
     name: d.name || '',
     description: d.description || '',
-    price: Number(d.sellPrice || 0),
-    category: d.category || 'أخرى',
-    images: Array.isArray(d.images) ? d.images.filter(Boolean) : [],
-    sizes: Array.isArray(d.sizes) ? d.sizes.filter(Boolean) : [],
-    colors: Array.isArray(d.colors) ? d.colors.filter(Boolean) : [],
+    price: Number(d.price || 0),
+    category: d.category || '',
+    sizes: strings(d.sizes),
+    // كل لون له صورة يظهر ضمن الألوان حتى لو لم يُكتب في القائمة.
+    colors: unique([...strings(d.colors), ...figures.map((f) => f.color)]),
     inStock: d.inStock !== false,
-    updatedAt: d.updatedAt?.toMillis?.() ?? 0,
+    hidden: d.hidden === true,
+    order: Number(d.order || 0),
+    figures,
+    pieces: (Array.isArray(d.pieces) ? d.pieces : []).filter((p) => p?.name),
+    // الصور المرفوعة كما هي، بلا خلط مع القوامات (لوحة التحكم تحفظهما منفصلين).
+    gallery: images,
+    // ما تراه الزبونة: صور العرض ثم القوامات.
+    images: [...images, ...figures.map((f) => f.url)],
   };
 }
 
-/** يشترك في الكتالوج ويُرجع {products, loading, error}. */
-export function useCatalog() {
-  const [products, setProducts] = useState([]);
+/** صورة لون معيّن من المنتج، أو '' إن لم تكن له صورة. */
+export const colorImage = (look, color) =>
+  (color && look.figures.find((f) => f.color === color)?.url) || '';
+
+/** رابط صفحة المنتج، مع اللون إن عُرف. */
+export const productPath = (look, color) =>
+  `/product/${look.id}${color ? `?color=${encodeURIComponent(color)}` : ''}`;
+
+/** سعر مكتوب باليد: يقبل الأرقام العربية والمسافات. فارغ = 0 (عند الطلب). */
+export function toPrice(text) {
+  const digits = String(text ?? '')
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/\s/g, '');
+  const n = Number(digits);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/** كُتب شيء في خانة السعر ولا يُقرأ رقماً (مثل «4,500 دج»). */
+export function isBadPrice(text) {
+  const typed = String(text ?? '').trim();
+  return typed !== '' && !/^[0٠]+$/.test(typed) && !toPrice(typed);
+}
+
+/** شكل وثيقة الموديل كما تُحفظ في القاعدة. */
+export function lookDocument(look) {
+  return {
+    name: look.name,
+    category: look.category || '',
+    price: toPrice(look.price),
+    description: look.description || '',
+    sizes: look.sizes || [],
+    colors: unique([...(look.colors || []), ...(look.figures || []).map((f) => f.color || '')]),
+    inStock: look.inStock !== false,
+    hidden: look.hidden === true,
+    figures: (look.figures || []).map(({ url, w, h, color }) => ({
+      url,
+      w: w || 0,
+      h: h || 0,
+      ...(color?.trim() ? { color: color.trim() } : {}),
+    })),
+    images: look.images || [],
+    pieces: (look.pieces || [])
+      .filter((p) => p.name?.trim())
+      .map((p) => ({ name: p.name.trim(), price: toPrice(p.price), image: p.image || '' })),
+    order: look.order || 0,
+  };
+}
+
+export const splitList = (text) =>
+  String(text || '')
+    .split(/[,،\n]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+export const sortLooks = (list) =>
+  [...list].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'ar'));
+
+/** كل التصاميم كما هي في القاعدة (للوحة التحكم). */
+export function useAllLooks() {
+  const [looks, setLooks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -43,37 +138,59 @@ export function useCatalog() {
       setLoading(false);
       return undefined;
     }
-
-    const ref = collection(db, 'publicCatalog', STORE_ID, 'products');
-    const unsubscribe = onSnapshot(
-      ref,
+    return onSnapshot(
+      looksRef(),
+      { includeMetadataChanges: true },
       (snap) => {
-        const list = snap.docs
-          .map(normalize)
-          .filter((p) => p.publishedToStore !== false)
-          .sort((a, b) => b.updatedAt - a.updatedAt);
-        setProducts(list);
+        // فارغ من الذاكرة المحلية لا يعني «لا تصاميم»: ننتظر ردّ الخادم، حتى
+        // لا يظهر النموذج مكان تصاميم صاحب الموقع.
+        if (snap.empty && snap.metadata.fromCache) return;
+        setLooks(sortLooks(snap.docs.map((d) => normalizeLook(d.id, d.data()))));
         setLoading(false);
         setError(null);
       },
       (err) => {
-        console.error('catalog snapshot error', err);
+        console.error('looks snapshot error', err);
         setError(err.message);
         setLoading(false);
       },
     );
-
-    return unsubscribe;
   }, []);
 
+  return { looks, loading, error };
+}
+
+/** التصاميم المعروضة للزبونة: {products, loading, error}. */
+export function useCatalog() {
+  const { looks, loading, error } = useAllLooks();
+  const products = useMemo(() => {
+    if (loading || error) return [];
+    if (!looks.length) return SAMPLE_LOOKS.map((l) => normalizeLook(l.id, l));
+    return looks.filter((l) => !l.hidden);
+  }, [looks, loading, error]);
   return { products, loading, error };
 }
 
-/** الفئات الموجودة فعلياً في الكتالوج مع عدد منتجات كل واحدة. */
+export function useSettings() {
+  const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+  useEffect(() => {
+    if (!STORE_ID) return undefined;
+    return onSnapshot(
+      settingsRef(),
+      (snap) => setSettings({ ...DEFAULT_SETTINGS, ...(snap.data() || {}) }),
+      (err) => console.error('settings snapshot error', err),
+    );
+  }, []);
+  return settings;
+}
+
+/** الفئات الموجودة فعلياً مع عدد تصاميم كل واحدة. */
 export function useCategories(products) {
   return useMemo(() => {
     const counts = new Map();
-    products.forEach((p) => counts.set(p.category, (counts.get(p.category) || 0) + 1));
+    products.forEach((p) => {
+      if (p.category) counts.set(p.category, (counts.get(p.category) || 0) + 1);
+    });
     return [...counts.entries()]
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => b.count - a.count);
@@ -93,5 +210,6 @@ export function filterProducts(products, { query = '', category = '', size = '',
 }
 
 export function formatPrice(value) {
-  return `${Number(value || 0).toLocaleString('fr-DZ')} د.ج`;
+  const n = Number(value || 0);
+  return n > 0 ? `${n.toLocaleString('fr-DZ')} د.ج` : 'السعر عند الطلب';
 }

@@ -89,12 +89,6 @@ class _ProductImagesEditorState extends State<ProductImagesEditor> {
   }
 
   Future<void> _pickImages() async {
-    final remaining = AppConfig.maxProductImages - _slots.length;
-    if (remaining <= 0) {
-      _snack('الحد الأقصى ${AppConfig.maxProductImages} صور للمنتج الواحد');
-      return;
-    }
-
     if (!AppConfig.isImageHostingConfigured) {
       _snack('خدمة الصور غير مُعدّة بعد — راجع إعدادات Cloudinary', isError: true);
       return;
@@ -109,12 +103,7 @@ class _ProductImagesEditorState extends State<ProductImagesEditor> {
     }
     if (picked.isEmpty) return;
 
-    final selection = picked.take(remaining).toList();
-    if (picked.length > remaining) {
-      _snack('تمت إضافة $remaining صور فقط (الحد الأقصى ${AppConfig.maxProductImages})');
-    }
-
-    for (final file in selection) {
+    for (final file in picked) {
       final bytes = await file.readAsBytes();
       final slot = _ImageSlot(localBytes: bytes, progress: 0.0);
       setState(() => _slots.add(slot));
@@ -203,7 +192,7 @@ class _ProductImagesEditorState extends State<ProductImagesEditor> {
             const Text('صور المنتج',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             const SizedBox(width: 8),
-            Text('(${_slots.length}/${AppConfig.maxProductImages})',
+            Text('(${_slots.length})',
                 style: const TextStyle(color: Colors.grey, fontSize: 13)),
             const Spacer(),
             TextButton.icon(

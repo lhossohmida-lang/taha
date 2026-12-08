@@ -50,6 +50,17 @@ service cloud.firestore {
       allow write: if request.auth != null && belongsToStore(request.auth.uid, storeId);
     }
 
+    // تصاميم الموقع (مستقلّة عن مخزون المحل) وعنوان صفحته الرئيسية.
+    // يقرأها أي زائر، ولا يكتبها إلا صاحب المحل نفسه — لا العمال.
+    match /webStore/{storeId}/looks/{lookId} {
+      allow read: if true;
+      allow write: if request.auth != null && request.auth.uid == storeId;
+    }
+    match /webStore/{storeId}/meta/{docId} {
+      allow read: if true;
+      allow write: if request.auth != null && request.auth.uid == storeId;
+    }
+
     // الطلبات — الزبون ينشئ فقط، والقراءة والتعديل لأصحاب المتجر
     match /publicOrders/{storeId}/orders/{orderId} {
       allow create: if isValidOrder(request.resource.data);

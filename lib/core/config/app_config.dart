@@ -20,9 +20,6 @@ class AppConfig {
   static bool get isImageHostingConfigured =>
       cloudinaryCloudName.isNotEmpty && cloudinaryUploadPreset.isNotEmpty;
 
-  /// أقصى عدد صور للمنتج الواحد.
-  static const int maxProductImages = 8;
-
   /// أقصى بُعد للصورة بعد الضغط (بكسل).
   static const int maxImageDimension = 1600;
 

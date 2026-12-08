@@ -23,7 +23,7 @@ export default function Favorites() {
           <p className="mt-2 text-sm text-muted">اضغطي على القلب في أي منتج لحفظه هنا.</p>
           <Link
             to="/shop"
-            className="mt-7 inline-flex min-h-12 items-center rounded-sm bg-gold px-8 text-sm font-semibold text-ink transition hover:bg-gold-light"
+            className="mt-7 inline-flex min-h-12 items-center rounded-sm bg-gold px-8 text-sm font-semibold text-white transition hover:bg-gold-light"
           >
             تصفّحي المتجر
           </Link>

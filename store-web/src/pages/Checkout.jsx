@@ -272,7 +272,7 @@ export default function Checkout() {
           <button
             type="submit"
             disabled={submitting}
-            className="min-h-12 w-full rounded-sm bg-gold px-8 text-sm font-semibold text-ink transition hover:bg-gold-light disabled:cursor-not-allowed disabled:bg-ink/15 disabled:text-muted"
+            className="min-h-12 w-full rounded-sm bg-gold px-8 text-sm font-semibold text-white transition hover:bg-gold-light disabled:cursor-not-allowed disabled:bg-ink/15 disabled:text-muted"
           >
             {submitting ? 'جارٍ الإرسال...' : 'إرسال الطلب'}
           </button>

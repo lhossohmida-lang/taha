@@ -118,5 +118,21 @@ check("owner restores the user document",
       put("stores/shop/users/fired", {"role": "employee"}, "shop"), True)
 check("employee is back in", get("stores/shop/products/p1", "fired"), True)
 
+print("-- web store designs (owner only)")
+put("webStore/shop/looks/l1", {"name": "robe"}, ADMIN)
+check("visitor reads a design", get("webStore/shop/looks/l1"), True)
+check("visitor lists the designs", get("webStore/shop/looks"), True)
+check("visitor reads the page title", get("webStore/shop/meta/settings"), True)
+check("visitor cannot write a design",
+      call("PATCH", f"{DOCS}/webStore/shop/looks/l1", None, doc({"name": "x"})), False)
+check("stranger cannot write a design", put("webStore/shop/looks/l1", {"name": "x"}, "stranger"), False)
+check("employee cannot write a design", put("webStore/shop/looks/l1", {"name": "x"}, "worker"), False)
+check("employee cannot write the title", put("webStore/shop/meta/settings", {"title": "x"}, "worker"), False)
+check("owner writes a design", put("webStore/shop/looks/l2", {"name": "x"}, "shop"), True)
+check("owner writes the title", put("webStore/shop/meta/settings", {"title": "x"}, "shop"), True)
+check("stranger cannot delete a design",
+      call("DELETE", f"{DOCS}/webStore/shop/looks/l1", "stranger"), False)
+check("owner deletes a design", call("DELETE", f"{DOCS}/webStore/shop/looks/l1", "shop"), True)
+
 print(f"\n{failures} failure(s)")
 sys.exit(1 if failures else 0)

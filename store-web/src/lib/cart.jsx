@@ -3,8 +3,9 @@
  * لا حساب ولا تسجيل دخول للزبونة.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { absoluteUrl } from './catalog';
 
-const CART_KEY = 'taha_cart_v1';
+const CART_KEY = 'taha_cart_v2'; // v2: تصاميم الموقع لا منتجات المخزون
 const FAV_KEY = 'taha_favorites_v1';
 
 function read(key, fallback) {
@@ -50,7 +51,7 @@ export function CartProvider({ children }) {
           productId: product.id,
           name: product.name,
           price: product.price,
-          image: product.images?.[0] || '',
+          image: absoluteUrl(product.images?.[0]),
           size,
           color,
           qty,

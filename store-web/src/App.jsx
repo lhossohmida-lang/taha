@@ -1,7 +1,7 @@
 import { Route, Routes, useLocation } from 'react-router-dom';
-import { useEffect } from 'react';
-import Header from './components/Header';
-import Landing from './pages/Landing';
+import { lazy, Suspense, useEffect } from 'react';
+import SiteHeader from './components/SiteHeader';
+import Runway from './pages/Runway';
 import Shop from './pages/Shop';
 import ProductDetail from './pages/ProductDetail';
 import Cart from './pages/Cart';
@@ -9,6 +9,9 @@ import Checkout from './pages/Checkout';
 import Favorites from './pages/Favorites';
 import Ornament from './components/Ornament';
 import { STORE_NAME, WHATSAPP, WHATSAPP_DISPLAY, INSTAGRAM } from './firebase';
+
+// لوحة صاحب الموقع (ومعها مكتبة الدخول) لا تُحمَّل على الزبونات.
+const Admin = lazy(() => import('./pages/admin/Admin'));
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -57,11 +60,11 @@ function Footer() {
   );
 }
 
-/** صفحة الهبوط ملء الشاشة بلا هيدر/فوتر؛ بقية الصفحات بتخطيط عادي. */
+/** منصة العرض ملء الشاشة برأسها؛ بقية الصفحات بتخطيط عادي. */
 function Shell({ children }) {
   return (
     <div className="flex min-h-[100dvh] flex-col">
-      <Header />
+      <SiteHeader />
       <div className="flex-1">{children}</div>
       <Footer />
     </div>
@@ -73,7 +76,15 @@ export default function App() {
     <>
       <ScrollToTop />
       <Routes>
-        <Route path="/" element={<Landing />} />
+        <Route path="/" element={<Runway />} />
+        <Route
+          path="/admin"
+          element={
+            <Suspense fallback={<p className="p-8 text-center text-sm text-muted">…</p>}>
+              <Admin />
+            </Suspense>
+          }
+        />
         <Route
           path="/shop"
           element={

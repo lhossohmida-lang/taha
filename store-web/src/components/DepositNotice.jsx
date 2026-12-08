@@ -31,7 +31,7 @@ export default function DepositNotice({ onAccept, onBack }) {
           <button
             type="button"
             onClick={onAccept}
-            className="min-h-12 flex-1 rounded-sm bg-gold px-6 text-sm font-semibold text-ink transition hover:bg-gold-light"
+            className="min-h-12 flex-1 rounded-sm bg-gold px-6 text-sm font-semibold text-white transition hover:bg-gold-light"
           >
             موافقة، أكملي الطلب
           </button>

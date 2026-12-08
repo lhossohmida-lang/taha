@@ -4,23 +4,22 @@ export default {
   theme: {
     extend: {
       colors: {
-        // نفس هوية التطبيق حرفياً (lib/core/theme/app_theme.dart)
+        // لوحة تصميم «منصة العرض». «gold» هو لون الإبراز (حبر داكن).
         gold: {
-          DEFAULT: '#C6A449',
-          light: '#D9BE73',
-          dark: '#A8873295',
+          DEFAULT: '#16191f',
+          light: '#363c48',
         },
         mauve: {
-          DEFAULT: '#A2829F',
-          dark: '#8E6B7C',
-          light: '#B59AB2',
+          DEFAULT: '#737b86',
+          dark: '#5b626c',
+          light: '#a4adb8',
         },
-        ivory: '#F9F7FA',
-        ink: '#4A3546',
-        muted: '#7A6B76',
+        ivory: '#F3F6FA',
+        ink: '#16191f',
+        muted: '#737b86',
       },
       fontFamily: {
-        display: ['"Cormorant Garamond"', 'serif'],
+        display: ['Michroma', 'Cairo', 'sans-serif'],
         body: ['Cairo', 'system-ui', 'sans-serif'],
       },
       transitionDuration: {

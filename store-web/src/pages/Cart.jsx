@@ -15,7 +15,7 @@ export default function Cart() {
         <p className="text-sm text-muted">لم تُضيفي أي منتج بعد.</p>
         <Link
           to="/shop"
-          className="mt-7 inline-flex min-h-12 items-center rounded-sm bg-gold px-8 text-sm font-semibold text-ink transition hover:bg-gold-light"
+          className="mt-7 inline-flex min-h-12 items-center rounded-sm bg-gold px-8 text-sm font-semibold text-white transition hover:bg-gold-light"
         >
           تصفّحي المتجر
         </Link>
@@ -37,7 +37,7 @@ export default function Cart() {
                   src={optimizedImage(item.image, 200)}
                   alt={item.name}
                   loading="lazy"
-                  className="h-full w-full object-cover"
+                  className="h-full w-full object-contain"
                 />
               ) : (
                 <div className="h-full w-full bg-mauve/10" />
@@ -99,7 +99,7 @@ export default function Cart() {
       <div className="mt-8 flex flex-col gap-3 sm:flex-row-reverse">
         <Link
           to="/checkout"
-          className="inline-flex min-h-12 flex-1 items-center justify-center rounded-sm bg-gold px-8 text-sm font-semibold text-ink transition hover:bg-gold-light"
+          className="inline-flex min-h-12 flex-1 items-center justify-center rounded-sm bg-gold px-8 text-sm font-semibold text-white transition hover:bg-gold-light"
         >
           تأكيد الطلب
         </Link>

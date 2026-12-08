@@ -19,7 +19,7 @@ export default function ProductGridCard({ product }) {
               alt={product.name}
               loading="lazy"
               decoding="async"
-              className="h-full w-full object-cover transition-transform duration-600 ease-out group-hover:scale-105"
+              className="h-full w-full object-contain transition-transform duration-600 ease-out group-hover:scale-105"
             />
           ) : (
             <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-ivory to-mauve/15">

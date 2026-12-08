@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { flushSync } from 'react-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Heart, ShoppingBag, ZoomIn } from 'lucide-react';
 import Ornament from '../components/Ornament';
-import { formatPrice, optimizedImage, useCatalog } from '../lib/catalog';
+import { colorImage, formatPrice, optimizedImage, useCatalog } from '../lib/catalog';
+import { WHATSAPP } from '../firebase';
 import { useCart } from '../lib/cart';
+import { turnImage } from '../lib/turn';
 
 export default function ProductDetail() {
   const { id } = useParams();
+  const [params] = useSearchParams();
+  const wantedColor = params.get('color') || '';
   const navigate = useNavigate();
   const { products, loading } = useCatalog();
   const { addItem, toggleFavorite, isFavorite } = useCart();
@@ -19,12 +24,56 @@ export default function ProductDetail() {
   const [zoom, setZoom] = useState(false);
   const [added, setAdded] = useState(false);
   const touchX = useRef(null);
+  const mainImg = useRef(null);
+  const turning = useRef(false);
 
+  /** موضع صورة اللون بين صور المنتج (صور العرض ثم القوامات)، أو -1. */
+  const imageOf = (c) => {
+    const i = product ? product.figures.findIndex((f) => f.color && f.color === c) : -1;
+    return i < 0 ? -1 : product.gallery.length + i;
+  };
+
+  // خيار وحيد لا يُطلب من الزبونة اختياره؛ واللون القادم من منصة العرض محدّد مسبقاً.
   useEffect(() => {
-    setActive(0);
-    setSize('');
-    setColor('');
-  }, [id]);
+    if (!product) return;
+    const first = product.colors.includes(wantedColor)
+      ? wantedColor
+      : product.colors.length === 1
+        ? product.colors[0]
+        : '';
+    setSize(product.sizes.length === 1 ? product.sizes[0] : '');
+    setColor(first);
+    setActive(Math.max(0, imageOf(first)));
+  }, [id, product, wantedColor]);
+
+  /** لون آخر: العارضة تدور حول نفسها ويتبدّل اللون. */
+  const turnTo = async (i) => {
+    if (turning.current) return;
+    turning.current = true;
+    await turnImage(mainImg.current, optimizedImage(product.images[i], 900), () =>
+      flushSync(() => setActive(i)),
+    );
+    turning.current = false;
+  };
+
+  const pickColor = (c) => {
+    if (turning.current) return;
+    setColor(c);
+    const i = imageOf(c);
+    if (i >= 0 && i !== active) turnTo(i);
+  };
+
+  // صورة لون معيّن تختار لونها أيضاً، وتدور إن كان اللون جديداً.
+  const pickImage = (i) => {
+    if (turning.current) return;
+    const figure = product.figures[i - product.gallery.length];
+    if (figure?.color && figure.color !== color) {
+      setColor(figure.color);
+      turnTo(i);
+    } else {
+      setActive(i);
+    }
+  };
 
   useEffect(() => {
     if (product) document.title = `${product.name} | محل طه للألبسة النسائية الشرعية`;
@@ -65,14 +114,17 @@ export default function ProductDetail() {
   const images = product.images.length ? product.images : [''];
   const needsSize = product.sizes.length > 0;
   const needsColor = product.colors.length > 0;
-  const canAdd = product.inStock && (!needsSize || size) && (!needsColor || color);
+  const priced = product.price > 0;
+  const canAdd = priced && product.inStock && (!needsSize || size) && (!needsColor || color);
 
   const move = (delta) => {
-    setActive((i) => (i + delta + images.length) % images.length);
+    pickImage((active + delta + images.length) % images.length);
   };
 
   const handleAdd = () => {
-    addItem(product, { size, color, qty: 1 });
+    // صورة السلة والطلبية هي صورة اللون المختار.
+    const image = colorImage(product, color) || product.images[0];
+    addItem({ ...product, images: [image] }, { size, color, qty: 1 });
     setAdded(true);
     setTimeout(() => setAdded(false), 1800);
   };
@@ -105,9 +157,10 @@ export default function ProductDetail() {
           >
             {images[active] ? (
               <img
+                ref={mainImg}
                 src={optimizedImage(images[active], 900)}
                 alt={`${product.name} — صورة ${active + 1} من ${images.length}`}
-                className="h-full w-full object-cover"
+                className="h-full w-full object-contain"
               />
             ) : (
               <div className="grid h-full w-full place-items-center bg-gradient-to-br from-ivory to-mauve/15">
@@ -154,7 +207,7 @@ export default function ProductDetail() {
                 <button
                   key={i}
                   type="button"
-                  onClick={() => setActive(i)}
+                  onClick={() => pickImage(i)}
                   aria-label={`عرض الصورة ${i + 1}`}
                   aria-current={i === active}
                   className={`h-20 w-16 shrink-0 overflow-hidden rounded border-2 transition ${
@@ -165,7 +218,7 @@ export default function ProductDetail() {
                     src={optimizedImage(img, 160)}
                     alt=""
                     loading="lazy"
-                    className="h-full w-full object-cover"
+                    className="h-full w-full object-contain"
                   />
                 </button>
               ))}
@@ -222,26 +275,34 @@ export default function ProductDetail() {
             <fieldset className="mt-5">
               <legend className="mb-2 text-xs text-muted">اللون</legend>
               <div className="flex flex-wrap gap-2">
-                {product.colors.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setColor(c)}
-                    aria-pressed={color === c}
-                    className={`min-h-11 rounded-sm border px-4 text-sm transition ${
-                      color === c
-                        ? 'border-gold bg-gold/10 text-gold'
-                        : 'border-ink/15 text-ink hover:border-mauve'
-                    }`}
-                  >
-                    {c}
-                  </button>
-                ))}
+                {product.colors.map((c) => {
+                  const swatch = colorImage(product, c);
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => pickColor(c)}
+                      aria-pressed={color === c}
+                      className={`inline-flex min-h-11 items-center gap-2 rounded-sm border text-sm transition ${
+                        swatch ? 'py-1 pe-4 ps-1' : 'px-4'
+                      } ${
+                        color === c
+                          ? 'border-gold bg-gold/10 text-gold'
+                          : 'border-ink/15 text-ink hover:border-mauve'
+                      }`}
+                    >
+                      {swatch && (
+                        <img src={optimizedImage(swatch, 80)} alt="" className="h-12 w-9 object-contain" />
+                      )}
+                      {c}
+                    </button>
+                  );
+                })}
               </div>
             </fieldset>
           )}
 
-          {!canAdd && product.inStock && (
+          {!canAdd && priced && product.inStock && (
             <p className="mt-4 text-xs text-mauve-dark">
               اختاري {needsSize && !size ? 'المقاس' : ''}
               {needsSize && !size && needsColor && !color ? ' و' : ''}
@@ -250,15 +311,26 @@ export default function ProductDetail() {
           )}
 
           <div className="mt-6 flex flex-wrap gap-3">
-            <button
-              type="button"
-              disabled={!canAdd}
-              onClick={handleAdd}
-              className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-sm bg-gold px-6 text-sm font-semibold text-ink transition hover:bg-gold-light disabled:cursor-not-allowed disabled:bg-ink/15 disabled:text-muted"
-            >
-              <ShoppingBag size={17} />
-              {added ? 'أُضيفت إلى السلة ✓' : 'أضيفي للسلة'}
-            </button>
+            {priced ? (
+              <button
+                type="button"
+                disabled={!canAdd}
+                onClick={handleAdd}
+                className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-sm bg-gold px-6 text-sm font-semibold text-white transition hover:bg-gold-light disabled:cursor-not-allowed disabled:bg-ink/15 disabled:text-muted"
+              >
+                <ShoppingBag size={17} />
+                {added ? 'أُضيفت إلى السلة ✓' : 'أضيفي للسلة'}
+              </button>
+            ) : (
+              <a
+                href={`https://wa.me/${WHATSAPP}?text=${encodeURIComponent(`السلام عليكم، ما سعر «${product.name}»؟`)}`}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="inline-flex min-h-12 flex-1 items-center justify-center rounded-sm bg-gold px-6 text-sm font-semibold text-white"
+              >
+                اسألي عن السعر عبر واتساب
+              </a>
+            )}
             <button
               type="button"
               onClick={() => toggleFavorite(product.id)}
@@ -271,6 +343,41 @@ export default function ProductDetail() {
               />
             </button>
           </div>
+
+          {product.pieces.length > 0 && (
+            <ul className="mt-6 divide-y divide-ink/10 border-y border-ink/10">
+              {product.pieces.map((piece, i) => (
+                <li key={i} className="flex items-center gap-3 py-2">
+                  {piece.image && (
+                    <img src={optimizedImage(piece.image, 120)} alt="" className="h-14 w-12 object-contain" />
+                  )}
+                  <span className="flex-1 text-sm text-ink">
+                    {piece.name}
+                    <span className="block text-xs text-muted">{formatPrice(piece.price)}</span>
+                  </span>
+                  {piece.price > 0 && product.inStock && (
+                    <button
+                      type="button"
+                      className="min-h-11 rounded-sm border border-ink/20 px-4 text-sm"
+                      onClick={() =>
+                        addItem(
+                          {
+                            id: `${product.id}~p${i}`,
+                            name: piece.name,
+                            price: Number(piece.price),
+                            images: [piece.image || product.images[0]],
+                          },
+                          { size, color },
+                        )
+                      }
+                    >
+                      أضيفي
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
 
           {added && (
             <button
