@@ -11,7 +11,7 @@ class AppConstants {
   static const String appPassword = 'taha';
 
   /// إصدار التطبيق — يطابق pubspec.yaml (يُحدّثهما tool/release.ps1).
-  static const String appVersion = '1.2.0';
+  static const String appVersion = '1.3.0';
 
   /// مستودع الإصدارات الذي يُفحص عن التحديثات.
   static const String updateRepo = 'lhossohmida-lang/taha';
