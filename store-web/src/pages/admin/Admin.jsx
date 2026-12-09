@@ -7,6 +7,7 @@ import { doc, setDoc, writeBatch } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { db, STORE_ID } from '../../firebase';
+import { useOrders } from '../../lib/adminOrders';
 import { auth } from '../../lib/auth';
 import {
   absoluteUrl,
@@ -20,12 +21,31 @@ import {
   useSettings,
 } from '../../lib/catalog';
 import { addAdminManifest, useInstall } from '../../lib/install';
+import { pendingCount } from '../../lib/orderView';
 import { SAMPLE_LOOKS } from '../../lib/sample';
 import BulkAdd from './BulkAdd';
 import LookEditor, { input } from './LookEditor';
+import Orders from './Orders';
+
+/** البريد يبقى في الخانة بعد الخروج وإعادة الفتح. كلمة السر لا تُحفظ أبداً. */
+const EMAIL_KEY = 'admin.email';
+const savedEmail = () => {
+  try {
+    return localStorage.getItem(EMAIL_KEY) || '';
+  } catch {
+    return '';
+  }
+};
+const rememberEmail = (email) => {
+  try {
+    localStorage.setItem(EMAIL_KEY, email);
+  } catch {
+    // تصفّح خاص: لا حفظ، ولا ضرر.
+  }
+};
 
 function Login() {
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(savedEmail);
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -34,6 +54,7 @@ function Login() {
     e.preventDefault();
     setBusy(true);
     setError('');
+    rememberEmail(email.trim());
     try {
       await signInWithEmailAndPassword(auth, email.trim(), password);
     } catch (err) {
@@ -55,6 +76,7 @@ function Login() {
       <input
         className={input}
         type="email"
+        name="email"
         placeholder="البريد الإلكتروني"
         autoComplete="username"
         dir="ltr"
@@ -65,6 +87,7 @@ function Login() {
       <input
         className={input}
         type="password"
+        name="password"
         placeholder="كلمة السر"
         autoComplete="current-password"
         dir="ltr"
@@ -135,8 +158,26 @@ function Settings() {
   );
 }
 
+function Tab({ active, onClick, children }) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      onClick={onClick}
+      className={`min-h-11 flex-1 rounded px-4 text-sm font-bold ${
+        active ? 'bg-ink text-white' : 'bg-white text-ink shadow-sm'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
 function Panel() {
   const { looks, loading, error } = useAllLooks();
+  const orders = useOrders();
+  const [tab, setTab] = useState('looks');
   const [editing, setEditing] = useState(null);
   const [bulk, setBulk] = useState(false);
   const [moveError, setMoveError] = useState('');
@@ -184,8 +225,35 @@ function Panel() {
     return <LookEditor key={editing.look.id} {...editing} onClose={() => setEditing(null)} />;
   }
 
+  const pending = pendingCount(orders.orders);
+  const tabs = (
+    <div role="tablist" className="flex gap-2">
+      <Tab active={tab === 'looks'} onClick={() => setTab('looks')}>
+        الموديلات ({looks.length})
+      </Tab>
+      <Tab active={tab === 'orders'} onClick={() => setTab('orders')}>
+        الطلبات
+        {pending > 0 && (
+          <span className="ms-2 rounded-full bg-amber-400 px-2 py-0.5 text-xs text-ink" aria-label={`${pending} بانتظار التأكيد`}>
+            {pending}
+          </span>
+        )}
+      </Tab>
+    </div>
+  );
+
+  if (tab === 'orders') {
+    return (
+      <div className="space-y-4">
+        {tabs}
+        <Orders {...orders} />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
+      {tabs}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-bold text-ink">موديلاتي ({looks.length})</h1>
         <div className="flex flex-wrap gap-2">

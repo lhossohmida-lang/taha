@@ -8,6 +8,10 @@ import { colorImage, formatPrice, isAnimatedImage, optimizedImage, useCatalog } 
 import { WHATSAPP } from '../firebase';
 import { useCart } from '../lib/cart';
 import { turnImage } from '../lib/turn';
+import { isLow, isSoldOut, sizeAfterColor, sizesFor, variantOf } from '../lib/variants';
+
+/** «بقيت قطعة واحدة / قطعتان / 3 قطع». */
+const leftText = (n) => (n === 1 ? 'بقيت قطعة واحدة' : n === 2 ? 'بقيت قطعتان' : `بقيت ${n} قطع`);
 
 export default function ProductDetail() {
   const { id } = useParams();
@@ -45,7 +49,7 @@ export default function ProductDetail() {
       : product.colors.length === 1
         ? product.colors[0]
         : '';
-    setSize(product.sizes.length === 1 ? product.sizes[0] : '');
+    setSize(sizeAfterColor(product, first, ''));
     setColor(first);
     setActive(Math.max(0, imageOf(first)));
   }, [id, product, wantedColor]);
@@ -75,6 +79,8 @@ export default function ProductDetail() {
   const pickColor = (c) => {
     if (turning.current) return;
     setColor(c);
+    // مقاسات اللون الجديد قد تختلف: المقاس يبقى إن وُجد فيه.
+    setSize((s) => sizeAfterColor(product, c, s));
     const i = imageOf(c);
     if (i >= 0 && i !== active) turnTo(i);
   };
@@ -85,6 +91,7 @@ export default function ProductDetail() {
     const figure = product.figures[i - product.gallery.length];
     if (figure?.color && figure.color !== color) {
       setColor(figure.color);
+      setSize((s) => sizeAfterColor(product, figure.color, s));
       turnTo(i);
     } else {
       setActive(i);
@@ -128,10 +135,15 @@ export default function ProductDetail() {
   }
 
   const images = product.images.length ? product.images : [''];
-  const needsSize = product.sizes.length > 0;
+  // لكل لون مقاساته وكميته: المقاسات المعروضة هي مقاسات اللون المختار.
+  const variant = variantOf(product, color);
+  const sizeList = sizesFor(product, color);
+  const needsSize = sizeList.length > 0;
   const needsColor = product.colors.length > 0;
+  const colorSoldOut = Boolean(variant && isSoldOut(variant));
   const priced = product.price > 0;
-  const canAdd = priced && product.inStock && (!needsSize || size) && (!needsColor || color);
+  const canAdd =
+    priced && product.inStock && !colorSoldOut && (!needsSize || size) && (!needsColor || color);
 
   const move = (delta) => {
     pickImage((active + delta + images.length) % images.length);
@@ -269,7 +281,7 @@ export default function ProductDetail() {
             <fieldset className="mt-6">
               <legend className="mb-2 text-xs text-muted">المقاس</legend>
               <div className="flex flex-wrap gap-2">
-                {product.sizes.map((s) => (
+                {sizeList.map((s) => (
                   <button
                     key={s}
                     type="button"
@@ -294,32 +306,43 @@ export default function ProductDetail() {
               <div className="flex flex-wrap gap-2">
                 {product.colors.map((c) => {
                   const swatch = colorImage(product, c);
+                  const out = Boolean(variantOf(product, c) && isSoldOut(variantOf(product, c)));
                   return (
                     <button
                       key={c}
                       type="button"
                       onClick={() => pickColor(c)}
                       aria-pressed={color === c}
+                      disabled={out}
                       className={`inline-flex min-h-11 max-w-full items-center gap-2 rounded-sm border text-start text-sm transition ${
                         swatch ? 'py-1 pe-4 ps-1' : 'px-4'
                       } ${
-                        color === c
-                          ? 'border-gold bg-gold/10 text-gold'
-                          : 'border-ink/15 text-ink hover:border-mauve'
+                        out
+                          ? 'cursor-not-allowed border-ink/10 text-muted line-through opacity-60'
+                          : color === c
+                            ? 'border-gold bg-gold/10 text-gold'
+                            : 'border-ink/15 text-ink hover:border-mauve'
                       }`}
                     >
                       {swatch && (
                         <img src={optimizedImage(swatch, 80)} alt="" className={`h-12 w-9 object-contain ${isAnimatedImage(product, swatch) ? 'mix-blend-multiply' : ''}`} />
                       )}
                       {c}
+                      {out && <span className="text-xs no-underline">(نفد)</span>}
                     </button>
                   );
                 })}
               </div>
+              {variant && isLow(variant) && (
+                <p className="mt-2 text-xs text-mauve-dark">{leftText(variant.qty)} من هذا اللون</p>
+              )}
             </fieldset>
           )}
 
-          {!canAdd && priced && product.inStock && (
+          {colorSoldOut && priced && product.inStock && (
+            <p className="mt-4 text-xs text-red-600">هذا اللون نفد، اختاري لوناً آخر.</p>
+          )}
+          {!canAdd && !colorSoldOut && priced && product.inStock && (
             <p className="mt-4 text-xs text-mauve-dark">
               اختاري {needsSize && !size ? 'المقاس' : ''}
               {needsSize && !size && needsColor && !color ? ' و' : ''}

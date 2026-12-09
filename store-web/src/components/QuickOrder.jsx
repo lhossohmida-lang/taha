@@ -13,6 +13,7 @@ import { useCart } from '../lib/cart';
 import { EMPTY_CUSTOMER, loadCustomer, saveCustomer, validateCustomer } from '../lib/customer';
 import { createOrder, whatsappLink, whatsappMessage } from '../lib/orders';
 import { turnImage } from '../lib/turn';
+import { isSoldOut, sizeAfterColor, sizesFor, variantOf } from '../lib/variants';
 
 const QuickOrderContext = createContext(() => {});
 
@@ -71,15 +72,17 @@ const choiceClass = (on) =>
 function QuickOrderSheet({ request, onClose }) {
   const { look, piece } = request;
   const item = piece || { id: look.id, name: look.name, price: look.price };
-  const { colors, sizes } = look;
+  const { colors } = look;
   const available = look.inStock;
   const priced = item.price > 0;
   const { addItem } = useCart();
 
-  const [color, setColor] = useState(() =>
-    colors.includes(request.color) ? request.color : colors.length === 1 ? colors[0] : '',
-  );
-  const [size, setSize] = useState(sizes.length === 1 ? sizes[0] : '');
+  const firstColor = colors.includes(request.color) ? request.color : colors.length === 1 ? colors[0] : '';
+  const [color, setColor] = useState(firstColor);
+  // لكل لون مقاساته وكميته: المعروض مقاسات اللون المختار.
+  const [size, setSize] = useState(() => sizeAfterColor(look, firstColor, ''));
+  const sizes = sizesFor(look, color);
+  const variant = variantOf(look, color);
   const [qty, setQty] = useState(1);
   const imageFor = (c) => (piece ? piece.image : colorImage(look, c) || look.images[0] || '');
   const [image, setImage] = useState(() => imageFor(color));
@@ -120,7 +123,9 @@ function QuickOrderSheet({ request, onClose }) {
   const pickColor = async (c) => {
     if (turning.current || c === color) return;
     setColor(c);
+    setSize((s) => sizeAfterColor(look, c, s));
     clearError('color');
+    clearError('size');
     const next = imageFor(c);
     if (!next || next === image) return;
     turning.current = true;
@@ -142,6 +147,7 @@ function QuickOrderSheet({ request, onClose }) {
     const next = {};
     if (sizes.length && !size) next.size = 'اختاري المقاس';
     if (colors.length && !color) next.color = 'اختاري اللون';
+    if (variant && isSoldOut(variant)) next.color = 'هذا اللون نفد، اختاري لوناً آخر';
     if (withCustomer && editing) Object.assign(next, validateCustomer(customer));
     setErrors(next);
     const ok = Object.keys(next).length === 0;
@@ -295,13 +301,15 @@ function QuickOrderSheet({ request, onClose }) {
                 <div className="flex flex-wrap gap-2">
                   {colors.map((c) => {
                     const swatch = !piece && colorImage(look, c);
+                    const out = Boolean(variantOf(look, c) && isSoldOut(variantOf(look, c)));
                     return (
                       <button
                         key={c}
                         type="button"
                         onClick={() => pickColor(c)}
                         aria-pressed={color === c}
-                        className={`${choiceClass(color === c)} ${swatch ? 'py-1 pe-3 ps-1' : 'px-4'}`}
+                        disabled={out}
+                        className={`${out ? 'inline-flex min-h-11 cursor-not-allowed items-center gap-2 rounded-sm border border-ink/10 text-sm text-muted line-through opacity-60' : choiceClass(color === c)} ${swatch ? 'py-1 pe-3 ps-1' : 'px-4'}`}
                       >
                         {swatch && (
                           <img
@@ -311,6 +319,7 @@ function QuickOrderSheet({ request, onClose }) {
                           />
                         )}
                         {c}
+                        {out && <span className="text-xs no-underline">(نفد)</span>}
                       </button>
                     );
                   })}

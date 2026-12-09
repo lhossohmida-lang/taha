@@ -8,6 +8,9 @@ import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { useEffect, useMemo, useState } from 'react';
 import { db, STORE_ID } from '../firebase';
 import { SAMPLE_LOOKS } from './sample';
+import { allSoldOut, splitList, strings, unique, variantsFrom } from './variants';
+
+export { splitList };
 
 export const looksRef = () => collection(db, 'webStore', STORE_ID, 'looks');
 export const settingsRef = () => doc(db, 'webStore', STORE_ID, 'meta', 'settings');
@@ -43,9 +46,6 @@ export function absoluteUrl(url) {
   return new URL(url, window.location.origin).href;
 }
 
-const strings = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x) : []);
-const unique = (list) => [...new Set(list.map((x) => x.trim()).filter(Boolean))];
-
 const GIF = /\.gif($|\?)/i;
 
 /**
@@ -63,17 +63,27 @@ const toFigure = (f) => ({
 export function normalizeLook(id, d = {}) {
   const figures = (Array.isArray(d.figures) ? d.figures : []).filter((f) => f?.url).map(toFigure);
   const images = strings(d.images);
+  const variants = variantsFrom({
+    variants: d.variants,
+    colors: d.colors,
+    sizes: d.sizes,
+    figureColors: figures.map((f) => f.color),
+  });
   return {
     id,
     name: d.name || '',
     description: d.description || '',
     price: Number(d.price || 0),
     category: d.category || '',
-    // نفصل المحفوظ أيضاً: منتجات قديمة حُفظت «46.48.50» قيمةً واحدة.
-    sizes: unique(strings(d.sizes).flatMap(splitList)),
+    // لكل لون كميته ومقاساته. وثائق قديمة تُحوَّل: كل لون له كل المقاسات.
+    variants,
+    sizes: unique(variants.flatMap((v) => v.sizes)),
     // كل لون له صورة يظهر ضمن الألوان حتى لو لم يُكتب في القائمة.
-    colors: unique([...strings(d.colors).flatMap(splitList), ...figures.map((f) => f.color)]),
-    inStock: d.inStock !== false,
+    colors: unique([...variants.map((v) => v.name), ...figures.map((f) => f.color)]),
+    // ما يراه الزبون: «متوفّر» ولم تنفد كل ألوانه. الخانة المحفوظة في inStockFlag
+    // (للمحرّر) حتى لا يُثبَّت «نفد» حين تُحفظ وثيقة نفدت كمياتها فقط.
+    inStock: d.inStock !== false && !allSoldOut(variants),
+    inStockFlag: d.inStock !== false,
     hidden: d.hidden === true,
     order: Number(d.order || 0),
     figures,
@@ -115,13 +125,23 @@ export function isBadPrice(text) {
 
 /** شكل وثيقة الموديل كما تُحفظ في القاعدة. */
 export function lookDocument(look) {
+  const figureColors = (look.figures || []).map((f) => (f.color || '').trim());
+  const variants = variantsFrom({
+    variants: look.variants,
+    colors: look.colors,
+    sizes: look.sizes,
+    figureColors,
+  });
   return {
     name: look.name,
     category: look.category || '',
     price: toPrice(look.price),
     description: look.description || '',
-    sizes: look.sizes || [],
-    colors: unique([...(look.colors || []), ...(look.figures || []).map((f) => f.color || '')]),
+    variants,
+    // الحقلان القديمان يبقيان مشتقّين من الخيارات: كل ما يقرؤهما (التطبيق،
+    // نسخ قديمة من الصفحات) يرى القيم نفسها.
+    sizes: unique(variants.flatMap((v) => v.sizes)),
+    colors: unique([...variants.map((v) => v.name), ...figureColors]),
     inStock: look.inStock !== false,
     hidden: look.hidden === true,
     figures: (look.figures || []).map(({ url, w, h, color, anim }) => ({
@@ -137,32 +157,6 @@ export function lookDocument(look) {
       .map((p) => ({ name: p.name.trim(), price: toPrice(p.price), image: p.image || '' })),
     order: look.order || 0,
   };
-}
-
-const SIZE_LETTERS = /^(?:xs|s|m|l|xl|xxl|xxxl|\d?xl)$/i;
-const NUMBER_SIZE = /^[\d٠-٩]{2,3}$/;
-
-/** «46.48.50» و«38 40» و«S-M-L» مقاسات متعدّدة، أمّا «38.5» فمقاس واحد. */
-function splitSizes(part) {
-  const bits = part.split(/[./\\ –-]+/).filter(Boolean);
-  const all = bits.length > 1 && bits.every((b) => NUMBER_SIZE.test(b) || SIZE_LETTERS.test(b));
-  return all ? bits : [part];
-}
-
-/**
- * قائمة ألوان أو مقاسات كُتبت بأي فاصل: «38، 40» أو «نوار _ مارون» أو
- * «46.48.50». المسافة وحدها لا تفصل، فالاسم قد يكون كلمتين «فار ميليتار».
- */
-export function splitList(text) {
-  return unique(
-    String(text || '')
-      // نقطة ليست بين رقمين = فاصل بين لونين.
-      .replace(/([^\d٠-٩\s])\./g, '$1,')
-      .replace(/\.(?=[^\d٠-٩])/g, ',')
-      .split(/[,،;؛_|+\r\n\t]|\s[-–]\s|\s{2,}/)
-      .map((s) => s.trim())
-      .flatMap(splitSizes),
-  );
 }
 
 export const sortLooks = (list) =>

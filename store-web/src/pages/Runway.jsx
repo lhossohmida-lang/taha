@@ -17,6 +17,7 @@ import { useCart } from '../lib/cart';
 import { buildLineup } from '../lib/lineup';
 import { startRunway } from '../lib/runwayEngine';
 import { turnImage } from '../lib/turn';
+import { isSoldOut, sizesFor, variantOf } from '../lib/variants';
 import './runway.css';
 
 const HEART =
@@ -112,14 +113,17 @@ function Stage({ lineup, settings, position }) {
     const { image, color: shown } = view(card);
     // لون البطاقة هو لون صورتها؛ وإلا فاللون الوحيد إن وُجد.
     const color = shown || only(look.colors);
-    // مقاس أو لون للاختيار، أو بلا سعر: صفحة الموديل هي من تكمل الطلب.
-    if (look.sizes.length > 1 || (look.colors.length > 1 && !color) || card.price <= 0 || !look.inStock) {
+    // مقاسات هذا اللون بالذات، لا كل مقاسات المنتج.
+    const sizes = sizesFor(look, color);
+    const out = Boolean(variantOf(look, color) && isSoldOut(variantOf(look, color)));
+    // مقاس أو لون للاختيار، أو بلا سعر، أو نفد اللون: صفحة الموديل هي من تكمل الطلب.
+    if (sizes.length > 1 || (look.colors.length > 1 && !color) || card.price <= 0 || !look.inStock || out) {
       navigate(productPath(look, shown));
       return;
     }
     addItem(
       { id: card.id, name: card.name, price: card.price, images: [absoluteUrl(image)] },
-      { size: only(look.sizes), color },
+      { size: only(sizes), color },
     );
   };
 
