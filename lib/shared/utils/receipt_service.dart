@@ -64,6 +64,9 @@ class ReceiptService {
     String title = 'وصل بيع',
     List<MapEntry<String, String>> extraTotals = const [],
     PrintDesign? design,
+    List<String> notes = const [],
+    String totalLabel = 'الإجمالي (د.ج)',
+    bool showSubtotal = true,
   }) async {
     final custom = design != null && design.receipt.enabled ? design : null;
     // خط الوصل كله من التصميم (الجدول والمجاميع أيضاً).
@@ -192,13 +195,29 @@ class ReceiptService {
             _divider(),
             pw.SizedBox(height: 3),
 
-            _totalLine('المجموع الفرعي (د.ج)', _money(subtotal), fs),
-            if (sale.discount > 0)
-              _totalLine('التخفيض (د.ج)', '- ${_money(sale.discount)}', fs),
-            pw.SizedBox(height: 2),
-            _divider(),
-            pw.SizedBox(height: 2),
-            _totalLine('الإجمالي (د.ج)', _money(sale.totalAmount), fs,
+            // سطور حرّة (وصل الاستبدال والإرجاع): تلتفّ، فلا يُقصّ اسم طويل.
+            if (notes.isNotEmpty) ...[
+              for (final note in notes)
+                pw.Padding(
+                  padding: const pw.EdgeInsets.only(bottom: 2),
+                  child: pw.Text(note,
+                      style: pw.TextStyle(
+                          fontSize: fs(8.5), fontWeight: pw.FontWeight.bold)),
+                ),
+              pw.SizedBox(height: 1),
+              _divider(dashed: true),
+              pw.SizedBox(height: 3),
+            ],
+
+            if (showSubtotal) ...[
+              _totalLine('المجموع الفرعي (د.ج)', _money(subtotal), fs),
+              if (sale.discount > 0)
+                _totalLine('التخفيض (د.ج)', '- ${_money(sale.discount)}', fs),
+              pw.SizedBox(height: 2),
+              _divider(),
+              pw.SizedBox(height: 2),
+            ],
+            _totalLine(totalLabel, _money(sale.totalAmount), fs,
                 fontSize: 12, bold: true),
 
             if (extraTotals.isNotEmpty) ...[
@@ -255,12 +274,18 @@ class ReceiptService {
     String title = 'وصل بيع',
     List<MapEntry<String, String>> extraTotals = const [],
     PrintDesign? design,
+    List<String> notes = const [],
+    String totalLabel = 'الإجمالي (د.ج)',
+    bool showSubtotal = true,
   }) async {
     final doc = await buildReceipt(sale,
         settings: settings,
         title: title,
         extraTotals: extraTotals,
-        design: design);
+        design: design,
+        notes: notes,
+        totalLabel: totalLabel,
+        showSubtotal: showSubtotal);
     return PrintService.printPdf(
       bytes: doc.bytes,
       name: 'Facture_${invoiceNumber(sale)}',

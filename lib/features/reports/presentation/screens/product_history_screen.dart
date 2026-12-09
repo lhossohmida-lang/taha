@@ -16,7 +16,9 @@ import '../../../../shared/services/device_mode.dart';
 import '../../../../shared/services/receipt_lookup.dart';
 import '../../../../shared/services/receipt_open.dart';
 import '../../../../shared/utils/receipt_code.dart';
-import '../../../sales/presentation/widgets/refund_summary.dart';
+import '../../../sales/presentation/widgets/return_item_dialog.dart';
+import '../../../../shared/services/slip.dart';
+import '../../../../shared/services/slip_print.dart';
 
 /// سطر نتيجة: فاتورة تحوي المنتج المطلوب + العنصر المطابق داخلها.
 class _Hit {
@@ -488,7 +490,7 @@ class _ProductHistoryScreenState extends ConsumerState<ProductHistoryScreen> {
   /// بطاقة الاستبدال: تبحث عن البديل بالاسم أو بالباركود ثم تنفّذ التبديل.
   Future<void> _showReplaceDialog(Sale sale, SaleItem item, int index) async {
     final userId = ref.read(currentUserProvider).value?.uid ?? '';
-    final done = await showDialog<bool>(
+    final choice = await showDialog<SlipChoice>(
       context: context,
       builder: (_) => ReplaceItemDialog(
         sale: sale,
@@ -497,12 +499,13 @@ class _ProductHistoryScreenState extends ConsumerState<ProductHistoryScreen> {
         currentUserId: userId,
       ),
     );
-    if (done == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('تم استبدال المنتج داخل الفاتورة ✓'),
-        backgroundColor: Colors.green,
-      ));
-    }
+    if (choice == null || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(const SnackBar(
+      content: Text('تم استبدال المنتج داخل الفاتورة ✓'),
+      backgroundColor: Colors.green,
+    ));
+    if (choice.print) await printSlip(ref, messenger, choice.slip);
   }
 
   Future<void> _deleteSale(Sale sale) async {
@@ -543,90 +546,17 @@ class _ProductHistoryScreenState extends ConsumerState<ProductHistoryScreen> {
   }
 
   Future<void> _showReturnDialog(Sale sale, SaleItem item, int index) async {
-    int quantity = 1;
-    bool processing = false;
-
-    showDialog(
+    final choice = await showDialog<SlipChoice>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: const Text('إرجاع منتج'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(item.product.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-              Text('من فاتورة ${ReceiptService.invoiceNumber(sale)}',
-                  style: const TextStyle(fontSize: 12, color: Colors.grey)),
-              const SizedBox(height: 14),
-              if (item.quantity > 1) ...[
-                const Text('الكمية المراد إرجاعها:'),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.remove_circle_outline),
-                      onPressed: quantity > 1 ? () => setDlg(() => quantity--) : null,
-                    ),
-                    Text('$quantity',
-                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                    IconButton(
-                      icon: const Icon(Icons.add_circle_outline),
-                      onPressed:
-                          quantity < item.quantity ? () => setDlg(() => quantity++) : null,
-                    ),
-                  ],
-                ),
-              ] else
-                const Text('هل تريد إرجاع هذا المنتج؟'),
-              RefundSummary(sale: sale, index: index, quantity: quantity),
-            ],
-          ),
-          actions: [
-            TextButton(
-                onPressed: processing ? null : () => Navigator.pop(ctx),
-                child: const Text('إلغاء')),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-              onPressed: processing
-                  ? null
-                  : () async {
-                      setDlg(() => processing = true);
-                      try {
-                        final userId = ref.read(currentUserProvider).value?.uid ?? 'unknown';
-                        await ref.read(salesRepositoryProvider).returnProductFromSale(
-                              sale: sale,
-                              returnedItem: item,
-                              returnQuantity: quantity,
-                              itemIndex: index,
-                              currentUserId: userId,
-                            );
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                            content: Text('تم الإرجاع بنجاح ✓'),
-                            backgroundColor: Colors.green,
-                          ));
-                        }
-                      } catch (e) {
-                        if (ctx.mounted) {
-                          setDlg(() => processing = false);
-                          ScaffoldMessenger.of(ctx).showSnackBar(
-                            SnackBar(content: Text('خطأ: $e'), backgroundColor: Colors.red),
-                          );
-                        }
-                      }
-                    },
-              child: processing
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : const Text('تأكيد الإرجاع', style: TextStyle(color: Colors.white)),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => ReturnItemDialog(sale: sale, item: item, index: index),
     );
+    if (choice == null || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(const SnackBar(
+      content: Text('تم الإرجاع بنجاح ✓'),
+      backgroundColor: Colors.green,
+    ));
+    if (choice.print) await printSlip(ref, messenger, choice.slip);
   }
 }
 

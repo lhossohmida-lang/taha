@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../shared/services/slip.dart';
 import '../../../../shared/utils/receipt_service.dart';
 import '../../../../shared/widgets/barcode_scanner_dialog.dart' as c_dialog;
 import '../../../inventory/domain/models/product_model.dart';
@@ -40,6 +41,7 @@ class _ReplaceItemDialogState extends ConsumerState<ReplaceItemDialog> {
   Product? _selected;
   int _quantity = 1;
   bool _processing = false;
+  bool _print = true;
 
   @override
   void dispose() {
@@ -102,7 +104,14 @@ class _ReplaceItemDialogState extends ConsumerState<ReplaceItemDialog> {
             currentUserId: widget.currentUserId,
             itemIndex: widget.itemIndex,
           );
-      if (mounted) Navigator.pop(context, true);
+      final slip = Slip.exchange(
+        sale: widget.sale,
+        old: widget.oldItem,
+        newProduct: product,
+        quantity: _quantity,
+        newUnitPrice: _newUnitPrice,
+      );
+      if (mounted) Navigator.pop(context, SlipChoice(slip, _print));
     } catch (e) {
       if (mounted) {
         setState(() => _processing = false);
@@ -344,6 +353,20 @@ class _ReplaceItemDialogState extends ConsumerState<ReplaceItemDialog> {
                     style: const TextStyle(fontSize: 12),
                   ),
                 ),
+                CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: _print,
+                  onChanged: _processing
+                      ? null
+                      : (v) => setState(() => _print = v ?? true),
+                  title: const Text('طباعة وصل الاستبدال',
+                      style: TextStyle(fontSize: 13)),
+                  subtitle: const Text(
+                      'يُطبع المنتج الجديد مع ذكر المنتج الذي حلّ محلّه',
+                      style: TextStyle(fontSize: 11)),
+                ),
                 if (_selected!.quantity < _quantity) ...[
                   const SizedBox(height: 6),
                   const Text(
@@ -358,7 +381,7 @@ class _ReplaceItemDialogState extends ConsumerState<ReplaceItemDialog> {
       ),
       actions: [
         TextButton(
-            onPressed: _processing ? null : () => Navigator.pop(context, false),
+            onPressed: _processing ? null : () => Navigator.pop(context),
             child: const Text('إلغاء')),
         ElevatedButton(
           style: ElevatedButton.styleFrom(

@@ -16,7 +16,9 @@ import '../../../../shared/utils/receipt_service.dart';
 import '../../../../shared/widgets/invoice_preview_dialog.dart';
 import '../../../settings/data/settings_repository.dart';
 import '../widgets/stat_cards_grid.dart';
-import '../../../sales/presentation/widgets/refund_summary.dart';
+import '../../../sales/presentation/widgets/return_item_dialog.dart';
+import '../../../../shared/services/slip.dart';
+import '../../../../shared/services/slip_print.dart';
 import '../../../settings/data/print_design_repository.dart';
 
 class ReportsScreen extends ConsumerStatefulWidget {
@@ -712,93 +714,17 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     }
   }
 
-  void _showReturnDialog(BuildContext context, Sale sale, SaleItem item) {
-    int quantityToReturn = 1;
-    bool isProcessing = false;
-
-    showDialog(
+  Future<void> _showReturnDialog(
+      BuildContext context, Sale sale, SaleItem item) async {
+    final choice = await showDialog<SlipChoice>(
       context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setState) {
-            return AlertDialog(
-              title: const Text('إرجاع منتج'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('المنتج: ${item.product.name}'),
-                  const SizedBox(height: 16),
-                  if (item.quantity > 1) ...[
-                    const Text('الكمية المراد إرجاعها:'),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.remove_circle_outline),
-                          onPressed: () {
-                            if (quantityToReturn > 1) setState(() => quantityToReturn--);
-                          },
-                        ),
-                        Text('$quantityToReturn', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                        IconButton(
-                          icon: const Icon(Icons.add_circle_outline),
-                          onPressed: () {
-                            if (quantityToReturn < item.quantity) setState(() => quantityToReturn++);
-                          },
-                        ),
-                      ],
-                    ),
-                  ] else
-                    const Text('هل أنت متأكد من إرجاع هذا المنتج؟'),
-                  RefundSummary(
-                    sale: sale,
-                    index: sale.items.indexOf(item),
-                    quantity: quantityToReturn,
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: isProcessing ? null : () => Navigator.pop(context),
-                  child: const Text('إلغاء'),
-                ),
-                ElevatedButton(
-                  onPressed: isProcessing
-                      ? null
-                      : () async {
-                          setState(() => isProcessing = true);
-                          try {
-                            final currentUserId = ref.read(currentUserProvider).value?.uid ?? 'unknown';
-                            await ref.read(salesRepositoryProvider).returnProductFromSale(
-                              sale: sale,
-                              returnedItem: item,
-                              returnQuantity: quantityToReturn,
-                              itemIndex: sale.items.indexOf(item),
-                              currentUserId: currentUserId,
-                            );
-                            if (ctx.mounted) {
-                              Navigator.pop(ctx);
-                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم الإرجاع بنجاح')));
-                            }
-                          } catch (e) {
-                            if (ctx.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطأ: $e'), backgroundColor: Colors.red));
-                            }
-                          } finally {
-                            if (ctx.mounted) setState(() => isProcessing = false);
-                          }
-                        },
-                  style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-                  child: isProcessing 
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                    : const Text('تأكيد الإرجاع', style: TextStyle(color: Colors.white)),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      builder: (_) => ReturnItemDialog(
+          sale: sale, item: item, index: sale.items.indexOf(item)),
     );
+    if (choice == null || !mounted) return;
+    final messenger = ScaffoldMessenger.of(this.context);
+    messenger.showSnackBar(const SnackBar(content: Text('تم الإرجاع بنجاح')));
+    if (choice.print) await printSlip(ref, messenger, choice.slip);
   }
 
   Color _getPaymentColor(String method) {

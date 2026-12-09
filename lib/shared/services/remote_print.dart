@@ -28,13 +28,19 @@ class RemotePrint {
     required String refId,
     int copies = 1,
     String title = '',
+    Map<String, dynamic>? payload,
     required Future<void> Function() localPrint,
   }) async {
     if (isPrintHost) {
       await localPrint();
       return PrintTarget.local;
     }
-    return sendToPc(ref, kind: kind, refId: refId, copies: copies, title: title);
+    return sendToPc(ref,
+        kind: kind,
+        refId: refId,
+        copies: copies,
+        title: title,
+        payload: payload);
   }
 
   /// إرسال أمر الطباعة إلى حاسوب المحل بلا طباعة محلية.
@@ -44,6 +50,7 @@ class RemotePrint {
     required String refId,
     int copies = 1,
     String title = '',
+    Map<String, dynamic>? payload,
   }) async {
     final service = ref.read(printQueueServiceProvider);
     if (service == null) return PrintTarget.failed;
@@ -53,6 +60,7 @@ class RemotePrint {
         refId: refId,
         copies: copies,
         title: title,
+        payload: payload,
         createdBy: ref.read(currentUserProvider).value?.uid ?? '',
       );
       return PrintTarget.sentToPc;

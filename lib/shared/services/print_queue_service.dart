@@ -14,6 +14,7 @@ import '../../features/sales/data/pos_sync_service.dart' show posDeviceId;
 import '../../features/sales/domain/models/sale_model.dart';
 import '../../features/settings/data/settings_repository.dart';
 import '../utils/receipt_service.dart';
+import 'slip.dart';
 import '../../features/settings/data/print_design_repository.dart';
 import '../../features/reservations/domain/models/reservation_model.dart';
 
@@ -22,6 +23,9 @@ class PrintJobKind {
   static const receipt = 'receipt';
   static const ticket = 'ticket';
   static const orderLabel = 'orderLabel';
+
+  /// وصل استبدال أو إرجاع: بياناته داخل الأمر نفسه (`payload`).
+  static const slip = 'slip';
 }
 
 /// طابور الطباعة المشترك: الهاتف يُرسل أمراً، والحاسوب الموصول بالطابعة
@@ -50,6 +54,7 @@ class PrintQueueService {
     String title = '',
     String label = '',
     String createdBy = '',
+    Map<String, dynamic>? payload,
   }) async {
     final id = const Uuid().v4();
     await _jobs.doc(id).set({
@@ -58,6 +63,7 @@ class PrintQueueService {
       'copies': copies,
       'title': title,
       'label': label,
+      if (payload != null) 'payload': payload,
       'status': 'pending',
       'createdAt': DateTime.now().toIso8601String(),
       'createdBy': createdBy,
@@ -238,6 +244,13 @@ class PrintQueueWorker {
           extraTotals: extraTotals,
           design: design,
         );
+        break;
+
+      case PrintJobKind.slip:
+        final payload = data['payload'];
+        if (payload is! Map) throw Exception('وصل بلا بيانات: $refId');
+        await Slip.fromMap(Map<String, dynamic>.from(payload))
+            .print(settings: settings, design: design);
         break;
 
       case PrintJobKind.ticket:
