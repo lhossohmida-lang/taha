@@ -72,6 +72,7 @@ export function normalizeOrder(id, d = {}) {
     items: (Array.isArray(d.items) ? d.items : [])
       .filter((i) => i && typeof i === 'object')
       .map((i) => ({
+        productId: i.productId || '',
         name: i.name || '',
         price: number(i.price),
         qty: number(i.qty) || 1,
@@ -87,6 +88,9 @@ export function normalizeOrder(id, d = {}) {
       paid: deposit.status === 'paid',
       method: deposit.method || '',
     },
+    // أُنقص مخزون ألوانها عند الطلب، وهل أُرجع بعد (الإلغاء يُرجعه مرة واحدة).
+    stockDeducted: d.stockDeducted === true,
+    stockRestored: d.stockRestored === true,
     createdAt: toDate(d.createdAt),
   };
 }

@@ -84,8 +84,11 @@ function QuickOrderSheet({ request, onClose }) {
   const sizes = sizesFor(look, color);
   const variant = variantOf(look, color);
   const [qty, setQty] = useState(1);
+  // لا تُطلب قطع أكثر مما بقي من اللون.
+  const maxQty = variant && variant.qty !== null ? Math.max(1, Math.min(20, variant.qty)) : 20;
   const imageFor = (c) => (piece ? piece.image : colorImage(look, c) || look.images[0] || '');
   const [image, setImage] = useState(() => imageFor(color));
+  useEffect(() => setQty((q) => Math.min(q, maxQty)), [maxQty]);
 
   const saved = useMemo(loadCustomer, []);
   const [customer, setCustomer] = useState(saved || EMPTY_CUSTOMER);
@@ -375,7 +378,7 @@ function QuickOrderSheet({ request, onClose }) {
                 <button
                   type="button"
                   aria-label="زيادة الكمية"
-                  onClick={() => setQty((q) => Math.min(20, q + 1))}
+                  onClick={() => setQty((q) => Math.min(maxQty, q + 1))}
                   className="grid h-11 w-11 place-items-center"
                 >
                   <Plus size={16} />

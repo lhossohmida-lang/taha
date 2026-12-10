@@ -116,3 +116,38 @@ test('splitList كما كانت', () => {
   assert.deepEqual(splitList('فار ميليتار _ نوار'), ['فار ميليتار', 'نوار']);
   assert.deepEqual(splitList('38.5'), ['38.5']);
 });
+
+// ── المخزون الحيّ ─────────────────────────────────────────────────────────
+
+import { stockId, stockNeeds, withStock } from '../src/lib/variants.js';
+
+test('معرّف وثيقة المخزون ثابت ولا يحوي مائلة', () => {
+  assert.equal(stockId('abc', 'أسود'), `abc__${encodeURIComponent('أسود')}`);
+  assert.ok(!stockId('abc', 'أسود/رمادي').includes('/'));
+  assert.equal(stockId('abc', ''), 'abc___');
+});
+
+test('الكمية المتبقّية الحيّة تغلب المكتوبة، وغيرها يبقى', () => {
+  const variants = [
+    { name: 'أسود', qty: 5, sizes: ['38'] },
+    { name: 'بنّي', qty: 3, sizes: ['40'] },
+    { name: 'رمادي', qty: null, sizes: ['42'] },
+  ];
+  const stock = new Map([[stockId('x', 'أسود'), 0], [stockId('x', 'رمادي'), 4]]);
+  const merged = withStock(variants, 'x', stock);
+  assert.deepEqual(merged.map((v) => v.qty), [0, 3, 4]);
+  assert.equal(withStock(variants, 'x', new Map()), variants);
+  assert.equal(withStock(variants, 'x', null), variants);
+});
+
+test('احتياج السلة: سطر لكل (موديل، لون) بمجموع المقاسات', () => {
+  const needs = stockNeeds([
+    { productId: 'a', name: 'معطف', color: 'أسود', size: '38', qty: 1 },
+    { productId: 'a', name: 'معطف', color: 'أسود', size: '40', qty: 2 },
+    { productId: 'a', name: 'معطف', color: 'بنّي', size: '40', qty: 1 },
+    { productId: 'b', name: 'روب', color: '', size: '', qty: 3 },
+  ]);
+  assert.equal(needs.length, 3);
+  assert.equal(needs.find((n) => n.id === stockId('a', 'أسود')).qty, 3);
+  assert.equal(needs.find((n) => n.id === stockId('b', '')).qty, 3);
+});

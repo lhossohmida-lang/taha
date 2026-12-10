@@ -61,6 +61,26 @@ service cloud.firestore {
       allow write: if request.auth != null && request.auth.uid == storeId;
     }
 
+    // مخزون ألوان الموديلات: وثيقة لكل (موديل، لون) فيها الكمية المتبقّية.
+    // أهل المحل يضبطونها كما يشاؤون. الزبونة تُنقصها فقط، ولا تنزل عن الصفر، وفي
+    // الحفظ نفسه الذي ينشئ طلبيتها (lastOrder = وثيقة طلبية جديدة لم تكن موجودة قبله).
+    // فأسوأ إساءة ممكنة: طلبيات وهمية تستهلك المخزون، وهذه ممكنة أصلاً.
+    match /webStore/{storeId}/stock/{docId} {
+      allow read: if true;
+      // صاحب المحل وعمّاله (الإلغاء من التطبيق يُرجع القطع).
+      allow write: if request.auth != null && belongsToStore(request.auth.uid, storeId);
+      allow update: if request.resource.data.keys().hasOnly(['lookId','color','remaining','lastOrder'])
+        && request.resource.data.lookId == resource.data.lookId
+        && request.resource.data.color == resource.data.color
+        && request.resource.data.remaining is int
+        && request.resource.data.remaining >= 0
+        && request.resource.data.remaining < resource.data.remaining
+        && resource.data.remaining - request.resource.data.remaining <= 20
+        && request.resource.data.lastOrder is string
+        && !exists(/databases/$(database)/documents/publicOrders/$(storeId)/orders/$(request.resource.data.lastOrder))
+        && existsAfter(/databases/$(database)/documents/publicOrders/$(storeId)/orders/$(request.resource.data.lastOrder));
+    }
+
     // الطلبات — الزبون ينشئ فقط، والقراءة والتعديل لأصحاب المتجر
     match /publicOrders/{storeId}/orders/{orderId} {
       allow create: if isValidOrder(request.resource.data);
@@ -95,7 +115,7 @@ service cloud.firestore {
 
     function isValidOrder(d) {
       return d.keys().hasOnly(['orderNumber','type','customer','items','subtotal','deliveryFee',
-                               'total','deposit','status','statusHistory','createdAt','updatedAt'])
+                               'total','deposit','status','statusHistory','createdAt','updatedAt','stockDeducted'])
         && d.keys().hasAll(['orderNumber','type','customer','items','total','status'])
         && d.status == 'pending'
         && (d.type == 'purchase' || d.type == 'inquiry')

@@ -1,7 +1,7 @@
 /** طلبيات المتجر: الزبونة تطلب من الموقع، وصاحب المحل يتابعها من هنا. */
 import { MessageCircle, Phone } from 'lucide-react';
 import { useState } from 'react';
-import { setDepositPaid, setOrderStatus } from '../../lib/adminOrders';
+import { cancelOrder, setDepositPaid, setOrderStatus } from '../../lib/adminOrders';
 import { formatPrice, optimizedImage } from '../../lib/catalog';
 import {
   byStatus,
@@ -175,7 +175,7 @@ function OrderCard({ order }) {
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => run(() => setOrderStatus(order.id, 'cancelled'))}
+                  onClick={() => run(() => cancelOrder(order))}
                   className={`${action} bg-red-600 text-white`}
                 >
                   تأكيد الإلغاء

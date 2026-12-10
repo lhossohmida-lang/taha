@@ -12,6 +12,8 @@ import {
   setDoc,
 } from 'firebase/firestore';
 import { db, STORE_ID } from '../firebase';
+import { stockRef } from './catalog';
+import { stockNeeds } from './variants';
 
 /**
  * يولّد رقم طلبية تسلسلياً عبر عدّاد داخل transaction.
@@ -45,6 +47,37 @@ async function nextOrderNumber() {
     const random = Math.random().toString(36).slice(2, 7).toUpperCase();
     return `TB-${year}-${random}`;
   }
+}
+
+/** رسالة نفاد لون: بما بقي منه إن بقي شيء. */
+function shortage(need, left) {
+  const of = need.color ? `«${need.color}» من «${need.name}»` : `«${need.name}»`;
+  return left <= 0
+    ? `نفد ${of}، اختاري لوناً آخر`
+    : `لم يبقَ من ${of} إلا ${left} ${left === 1 ? 'قطعة' : 'قطع'}، خفّضي الكمية`;
+}
+
+/**
+ * يكتب الطلبية ويُنقص مخزون ألوانها معاً. لا وثيقة مخزون = كمية غير محدَّدة، لا عدّ.
+ * @returns {Promise<boolean>} هل أُنقص شيء من المخزون.
+ */
+async function createWithStock(orderRef, payload, items) {
+  const needs = stockNeeds(items).filter((n) => n.qty > 0);
+  return runTransaction(db, async (tx) => {
+    const snaps = await Promise.all(needs.map((n) => tx.get(doc(stockRef(), n.id))));
+    const counted = [];
+    needs.forEach((need, i) => {
+      if (!snaps[i].exists()) return;
+      const left = Number(snaps[i].data().remaining);
+      if (!Number.isFinite(left) || left < need.qty) throw new Error(shortage(need, left));
+      counted.push({ need, left });
+    });
+    counted.forEach(({ need, left }) => {
+      tx.update(doc(stockRef(), need.id), { remaining: left - need.qty, lastOrder: orderRef.id });
+    });
+    tx.set(orderRef, counted.length ? { ...payload, stockDeducted: true } : payload);
+    return counted.length > 0;
+  });
 }
 
 /**
@@ -87,8 +120,15 @@ export async function createOrder({ customer, items, type = 'purchase', depositR
   };
 
   const ref = doc(collection(db, 'publicOrders', STORE_ID, 'orders'));
-  await setDoc(ref, payload);
 
+  // الاستفسار لا يحجز قطعاً. أما الشراء فيُنقص المخزون مع إنشاء الطلبية في عملية
+  // واحدة: إن نفد لون بين فتح الصفحة والإرسال تفشل العملية كلها برسالة واضحة.
+  if (type === 'purchase') {
+    const held = await createWithStock(ref, payload, items);
+    return { id: ref.id, orderNumber, stockDeducted: held };
+  }
+
+  await setDoc(ref, payload);
   return { id: ref.id, orderNumber };
 }
 

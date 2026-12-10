@@ -23,6 +23,7 @@ import {
 import { addAdminManifest, useInstall } from '../../lib/install';
 import { pendingCount } from '../../lib/orderView';
 import { SAMPLE_LOOKS } from '../../lib/sample';
+import { stockDoc } from '../../lib/stock';
 import BulkAdd from './BulkAdd';
 import LookEditor, { input } from './LookEditor';
 import Orders from './Orders';
@@ -175,8 +176,16 @@ function Tab({ active, onClick, children }) {
 }
 
 function Panel() {
-  const { looks, loading, error } = useAllLooks();
+  const { looks, loading, error, unsynced } = useAllLooks();
   const orders = useOrders();
+
+  // كميات كُتبت قبل نظام المخزون: تُنشأ لها وثائق مخزون مرة واحدة، فتبدأ بالنقصان مع الطلبات.
+  useEffect(() => {
+    if (!unsynced.length) return;
+    const batch = writeBatch(db);
+    unsynced.forEach((u) => batch.set(stockDoc(u.lookId, u.color), u));
+    batch.commit().catch((err) => console.error('stock sync failed', err));
+  }, [unsynced]);
   const [tab, setTab] = useState('looks');
   const [editing, setEditing] = useState(null);
   const [bulk, setBulk] = useState(false);

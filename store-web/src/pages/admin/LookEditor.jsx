@@ -1,8 +1,10 @@
-import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { db } from '../../firebase';
 import { isBadPrice, lookDocument, looksRef, optimizedImage, splitList } from '../../lib/catalog';
 import { uploadFigures, uploadPhoto } from '../../lib/images';
+import { writeStock } from '../../lib/stock';
 import { isBadQty, toQty } from '../../lib/variants';
 import ImageList from './ImageList';
 
@@ -191,13 +193,17 @@ export default function LookEditor({ look, isNew, order, onClose }) {
     setError('');
     try {
       const nameOf = new Map(used.map((r) => [r.key, r.name.trim()]));
-      await setDoc(doc(looksRef(), look.id), {
+      const variants = used.map((r) => ({ name: r.name.trim(), qty: toQty(r.qty), sizes: splitList(r.sizes) }));
+      const batch = writeBatch(db);
+      // الكمية المكتوبة = المتبقّي الآن: وثائق المخزون تُضبط عليها في الحفظ نفسه.
+      writeStock(batch, look.id, variants, look.variants || []);
+      batch.set(doc(looksRef(), look.id), {
         ...lookDocument({
           name: form.name.trim(),
           category: form.category.trim(),
           price: form.price,
           description: form.description.trim(),
-          variants: used.map((r) => ({ name: r.name.trim(), qty: toQty(r.qty), sizes: splitList(r.sizes) })),
+          variants,
           inStock: form.inStock,
           hidden: form.hidden,
           // لون الصورة = اسم صفّ لونها الآن (أو بلا لون إن حُذف صفّه).
@@ -208,6 +214,7 @@ export default function LookEditor({ look, isNew, order, onClose }) {
         }),
         updatedAt: serverTimestamp(),
       });
+      await batch.commit();
       onClose();
     } catch (err) {
       console.error(err);
@@ -220,7 +227,10 @@ export default function LookEditor({ look, isNew, order, onClose }) {
   const remove = async () => {
     setSaving(true);
     try {
-      await deleteDoc(doc(looksRef(), look.id));
+      const batch = writeBatch(db);
+      writeStock(batch, look.id, [], look.variants || []);
+      batch.delete(doc(looksRef(), look.id));
+      await batch.commit();
       onClose();
     } catch (err) {
       setError(`تعذّر الحذف: ${err.message}`);

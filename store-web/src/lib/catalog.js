@@ -8,11 +8,12 @@ import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { useEffect, useMemo, useState } from 'react';
 import { db, STORE_ID } from '../firebase';
 import { SAMPLE_LOOKS } from './sample';
-import { allSoldOut, splitList, strings, unique, variantsFrom } from './variants';
+import { allSoldOut, splitList, stockId, strings, unique, variantsFrom, withStock } from './variants';
 
 export { splitList };
 
 export const looksRef = () => collection(db, 'webStore', STORE_ID, 'looks');
+export const stockRef = () => collection(db, 'webStore', STORE_ID, 'stock');
 export const settingsRef = () => doc(db, 'webStore', STORE_ID, 'meta', 'settings');
 
 export const DEFAULT_SETTINGS = {
@@ -60,15 +61,20 @@ const toFigure = (f) => ({
   anim: f.anim === true || GIF.test(f.url),
 });
 
-export function normalizeLook(id, d = {}) {
+export function normalizeLook(id, d = {}, stock = null) {
   const figures = (Array.isArray(d.figures) ? d.figures : []).filter((f) => f?.url).map(toFigure);
   const images = strings(d.images);
-  const variants = variantsFrom({
-    variants: d.variants,
-    colors: d.colors,
-    sizes: d.sizes,
-    figureColors: figures.map((f) => f.color),
-  });
+  // الكمية المتبقّية الحيّة (وثائق المخزون) تغلب الكمية المكتوبة في الموديل.
+  const variants = withStock(
+    variantsFrom({
+      variants: d.variants,
+      colors: d.colors,
+      sizes: d.sizes,
+      figureColors: figures.map((f) => f.color),
+    }),
+    id,
+    stock,
+  );
   return {
     id,
     name: d.name || '',
@@ -164,7 +170,9 @@ export const sortLooks = (list) =>
 
 /** كل التصاميم كما هي في القاعدة (للوحة التحكم). */
 export function useAllLooks() {
-  const [looks, setLooks] = useState([]);
+  const [docs, setDocs] = useState(null);
+  // null = لم يصل ردّ المخزون بعد. عند الخطأ نكمل بلا مخزون حيّ.
+  const [stock, setStock] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -181,7 +189,7 @@ export function useAllLooks() {
         // فارغ من الذاكرة المحلية لا يعني «لا تصاميم»: ننتظر ردّ الخادم، حتى
         // لا يظهر النموذج مكان تصاميم صاحب الموقع.
         if (snap.empty && snap.metadata.fromCache) return;
-        setLooks(sortLooks(snap.docs.map((d) => normalizeLook(d.id, d.data()))));
+        setDocs(snap.docs.map((d) => ({ id: d.id, data: d.data() })));
         setLoading(false);
         setError(null);
       },
@@ -193,7 +201,34 @@ export function useAllLooks() {
     );
   }, []);
 
-  return { looks, loading, error };
+  useEffect(() => {
+    if (!STORE_ID) return undefined;
+    return onSnapshot(
+      stockRef(),
+      (snap) => setStock(new Map(snap.docs.map((d) => [d.id, d.data().remaining]))),
+      (err) => {
+        console.error('stock snapshot error', err);
+        setStock(new Map());
+      },
+    );
+  }, []);
+
+  const looks = useMemo(
+    () => sortLooks((docs || []).map((d) => normalizeLook(d.id, d.data, stock))),
+    [docs, stock],
+  );
+
+  // موديلات كُتبت لها كميات قبل نظام المخزون ولا وثيقة مخزون لها: تُنشأ من لوحة الإدارة.
+  const unsynced = useMemo(() => {
+    if (!docs || !stock) return [];
+    return docs.flatMap((d) =>
+      (Array.isArray(d.data.variants) ? d.data.variants : [])
+        .filter((v) => Number.isInteger(v?.qty) && v.qty >= 0 && !stock.has(stockId(d.id, v.name)))
+        .map((v) => ({ lookId: d.id, color: v.name || '', remaining: v.qty })),
+    );
+  }, [docs, stock]);
+
+  return { looks, loading: loading || (Boolean(docs) && stock === null), error, unsynced };
 }
 
 /** التصاميم المعروضة للزبونة: {products, loading, error}. */

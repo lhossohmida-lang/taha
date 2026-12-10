@@ -149,6 +149,11 @@ class OrderStatusEntry {
   }
 }
 
+/// معرّف وثيقة مخزون لون موديل في المتجر (webStore/{store}/stock). يطابق
+/// stockId في store-web/src/lib/variants.js حرفاً بحرف، وإلا لا يُرجَع المخزون.
+String webStockId(String lookId, String color) =>
+    '${lookId}__${Uri.encodeComponent(color.isEmpty ? '_' : color)}';
+
 class StoreOrder {
   final String id;
   final String orderNumber;
@@ -164,6 +169,10 @@ class StoreOrder {
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
+  /// أُنقص مخزون ألوانها في المتجر عند الطلب، وهل أُرجع بعد (الإلغاء يُرجعه مرة واحدة).
+  final bool stockDeducted;
+  final bool stockRestored;
+
   const StoreOrder({
     required this.id,
     required this.orderNumber,
@@ -178,7 +187,22 @@ class StoreOrder {
     this.statusHistory = const [],
     this.createdAt,
     this.updatedAt,
+    this.stockDeducted = false,
+    this.stockRestored = false,
   });
+
+  /// الكمية الواجب إرجاعها إلى مخزون المتجر عند الإلغاء: معرّف الوثيقة ← القطع.
+  /// فارغة إن لم يُنقص شيء أو سبق إرجاعه. تجمع المقاسات المختلفة للّون الواحد.
+  Map<String, int> get webStockToRestore {
+    if (isInquiry || !stockDeducted || stockRestored) return const {};
+    final needs = <String, int>{};
+    for (final item in items) {
+      if (item.productId.isEmpty || item.qty <= 0) continue;
+      final id = webStockId(item.productId, item.color);
+      needs[id] = (needs[id] ?? 0) + item.qty;
+    }
+    return needs;
+  }
 
   bool get isInquiry => type == 'inquiry';
   bool get isPending => status == OrderStatus.pending;
@@ -216,6 +240,8 @@ class StoreOrder {
           .toList(),
       createdAt: _date(map['createdAt']),
       updatedAt: _date(map['updatedAt']),
+      stockDeducted: map['stockDeducted'] == true,
+      stockRestored: map['stockRestored'] == true,
     );
   }
 }

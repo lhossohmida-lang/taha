@@ -14,12 +14,15 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   updateDoc,
 } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
 import { db, STORE_ID } from '../firebase';
 import { normalizeOrder } from './orderView';
+import { stockRef } from './catalog';
+import { stockNeeds } from './variants';
 
 const ordersRef = () => collection(db, 'publicOrders', STORE_ID, 'orders');
 const orderRef = (id) => doc(ordersRef(), id);
@@ -57,6 +60,28 @@ export const setOrderStatus = (id, status) =>
     updatedAt: serverTimestamp(),
     statusHistory: arrayUnion({ status, at: new Date().toISOString(), by: 'لوحة الموقع' }),
   });
+
+/**
+ * يلغي الطلبية ويُرجع إلى المخزون ما أُنقص منها، مرة واحدة فقط
+ * (stockRestored تمنع الإرجاع المزدوج). الطلبيات القديمة قبل نظام المخزون
+ * (بلا stockDeducted) لا يُرجَع لها شيء.
+ */
+export function cancelOrder(order) {
+  const needs = order.stockDeducted && !order.stockRestored ? stockNeeds(order.items) : [];
+  return runTransaction(db, async (tx) => {
+    const snaps = await Promise.all(needs.map((n) => tx.get(doc(stockRef(), n.id))));
+    needs.forEach((need, i) => {
+      if (!snaps[i].exists()) return;
+      tx.update(doc(stockRef(), need.id), { remaining: Number(snaps[i].data().remaining || 0) + need.qty });
+    });
+    tx.update(orderRef(order.id), {
+      status: 'cancelled',
+      updatedAt: serverTimestamp(),
+      statusHistory: arrayUnion({ status: 'cancelled', at: new Date().toISOString(), by: 'لوحة الموقع' }),
+      ...(needs.length ? { stockRestored: true } : {}),
+    });
+  });
+}
 
 export const setDepositPaid = (id, { required, method }, paid) =>
   updateDoc(orderRef(id), {

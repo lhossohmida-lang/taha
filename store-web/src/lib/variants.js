@@ -106,6 +106,37 @@ export const isLow = (variant) => variant.qty !== null && variant.qty > 0 && var
 /** نفدت كل الألوان. */
 export const allSoldOut = (variants) => variants.length > 0 && variants.every(isSoldOut);
 
+/**
+ * المخزون الحيّ: وثيقة لكل (موديل، لون) فيها الكمية المتبقّية، تنقص مع كل طلبية.
+ * الزبونة لا تكتب في وثيقة الموديل نفسها (قواعد الأمان تمنعها)، فالعدّ هنا.
+ * اللون بلا اسم (موديل بلا ألوان) يُرمز له بـ «_».
+ */
+export const stockId = (lookId, color) => `${lookId}__${encodeURIComponent(color || '_')}`;
+
+/**
+ * الكمية المتبقّية فوق الألوان: حيث توجد وثيقة مخزون تُعتمد، وإلا تبقى الكمية
+ * المكتوبة في الموديل. [stock] خريطة {معرّف الوثيقة: المتبقّي}.
+ */
+export function withStock(variants, lookId, stock) {
+  if (!stock || !stock.size) return variants;
+  return variants.map((v) => {
+    const left = stock.get(stockId(lookId, v.name));
+    return Number.isInteger(left) ? { ...v, qty: Math.max(0, left) } : v;
+  });
+}
+
+/** ما تحتاجه سلّة من المخزون: سطر لكل (موديل، لون) بمجموع كمياته عبر المقاسات. */
+export function stockNeeds(items) {
+  const needs = new Map();
+  items.forEach((item) => {
+    const id = stockId(item.productId, item.color);
+    const found = needs.get(id) || { id, lookId: item.productId, color: item.color || '', name: item.name, qty: 0 };
+    found.qty += Number(item.qty) || 0;
+    needs.set(id, found);
+  });
+  return [...needs.values()];
+}
+
 /** خيار اللون المختار، أو null. */
 export const variantOf = (look, color) =>
   (color && look.variants.find((v) => v.name === color)) || null;
