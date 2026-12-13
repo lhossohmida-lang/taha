@@ -25,6 +25,7 @@ import { pendingCount } from '../../lib/orderView';
 import { SAMPLE_LOOKS } from '../../lib/sample';
 import { stockDoc } from '../../lib/stock';
 import BulkAdd from './BulkAdd';
+import Delivery from './Delivery';
 import LookEditor, { input } from './LookEditor';
 import Orders from './Orders';
 
@@ -183,7 +184,7 @@ function Panel() {
   useEffect(() => {
     if (!unsynced.length) return;
     const batch = writeBatch(db);
-    unsynced.forEach((u) => batch.set(stockDoc(u.lookId, u.color), u));
+    unsynced.forEach((e) => batch.set(stockDoc(e.id), e.data));
     batch.commit().catch((err) => console.error('stock sync failed', err));
   }, [unsynced]);
   const [tab, setTab] = useState('looks');
@@ -248,14 +249,17 @@ function Panel() {
           </span>
         )}
       </Tab>
+      <Tab active={tab === 'delivery'} onClick={() => setTab('delivery')}>
+        التوصيل
+      </Tab>
     </div>
   );
 
-  if (tab === 'orders') {
+  if (tab !== 'looks') {
     return (
       <div className="space-y-4">
         {tabs}
-        <Orders {...orders} />
+        {tab === 'orders' ? <Orders {...orders} /> : <Delivery />}
       </div>
     );
   }

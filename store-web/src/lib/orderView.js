@@ -68,6 +68,7 @@ export function normalizeOrder(id, d = {}) {
       wilaya: customer.wilaya || '',
       address: customer.address || '',
       notes: customer.notes || '',
+      delivery: customer.delivery || '',
     },
     items: (Array.isArray(d.items) ? d.items : [])
       .filter((i) => i && typeof i === 'object')

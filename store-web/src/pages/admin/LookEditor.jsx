@@ -2,10 +2,11 @@ import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { db } from '../../firebase';
-import { isBadPrice, lookDocument, looksRef, optimizedImage, splitList } from '../../lib/catalog';
+import { isBadPrice, lookDocument, looksRef, optimizedImage, splitList, toPrice } from '../../lib/catalog';
 import { uploadFigures, uploadPhoto } from '../../lib/images';
+import { stageFor } from '../../lib/lineup';
 import { writeStock } from '../../lib/stock';
-import { isBadQty, toQty } from '../../lib/variants';
+import { isBadQty, toQty, variantsFrom } from '../../lib/variants';
 import ImageList from './ImageList';
 
 export const input =
@@ -30,23 +31,9 @@ function Field({ label, children }) {
   );
 }
 
-/** الأزرار كما ستراها الزبونة، ليتأكّد صاحب المتجر من الفصل. */
-function Chips({ text }) {
-  const list = splitList(text);
-  if (!list.length) return null;
-  return (
-    <span className="mt-2 flex flex-wrap gap-1">
-      {list.map((value) => (
-        <span key={value} className="rounded border border-ink/15 bg-ivory px-2 py-0.5 text-xs text-ink">
-          {value}
-        </span>
-      ))}
-    </span>
-  );
-}
-
 /**
- * ألوان المنتج: لكل لون صفّ فيه اسمه وكميته والمقاسات المتوفّرة فيه.
+ * ألوان المنتج: لكل لون صفّ فيه اسمه ومقاساته، ولكل مقاس خانة كميته.
+ * لون بلا مقاسات (خمار مثلاً) له خانة كمية واحدة.
  * كل صفّ له مفتاح ثابت (key) ترتبط به صور القوامات، فتغيير اسم اللون أو حذفه
  * لا يُبقي صورة على اسم قديم.
  */
@@ -58,65 +45,123 @@ function ColorRows({ rows, onChange }) {
 
   return (
     <div className="space-y-3">
-      {rows.map((row, i) => (
-        <div key={row.key} className="space-y-2 rounded-lg border border-ink/10 bg-ivory/50 p-3" data-color-row>
-          <div className="flex items-end gap-2">
-            <label className="block min-w-0 flex-1">
-              <span className="mb-1 block text-xs text-muted">اللون {i + 1}</span>
+      {rows.map((row, i) => {
+        const sizes = splitList(row.sizes);
+        // كمية قديمة على مستوى اللون (قبل العدّ بالمقاس) ولم تُوزَّع بعد.
+        const whole = sizes.length > 0 && row.qty.trim() && !sizes.some((s) => row.sizeQty[s]?.trim());
+        return (
+          <div key={row.key} className="space-y-2 rounded-lg border border-ink/10 bg-ivory/50 p-3" data-color-row>
+            <div className="flex items-end gap-2">
+              <label className="block min-w-0 flex-1">
+                <span className="mb-1 block text-xs text-muted">اللون {i + 1}</span>
+                <input
+                  className={field}
+                  value={row.name}
+                  placeholder="أسود"
+                  aria-label={`اسم اللون ${i + 1}`}
+                  onChange={(e) => set(row.key, { name: e.target.value })}
+                />
+              </label>
+              <button
+                type="button"
+                aria-label={`حذف اللون ${i + 1}`}
+                className="grid h-11 w-11 shrink-0 place-items-center rounded border border-red-200 text-red-600"
+                onClick={() => onChange((list) => list.filter((r) => r.key !== row.key))}
+              >
+                <Trash2 size={17} />
+              </button>
+            </div>
+            <label className="block">
+              <span className="mb-1 block text-xs text-muted">المقاسات المتوفّرة في هذا اللون (افصل بفاصلة)</span>
               <input
                 className={field}
-                value={row.name}
-                placeholder="أسود"
-                aria-label={`اسم اللون ${i + 1}`}
-                onChange={(e) => set(row.key, { name: e.target.value })}
+                value={row.sizes}
+                placeholder="38، 40، 42"
+                aria-label={`مقاسات اللون ${i + 1}`}
+                onChange={(e) => set(row.key, { sizes: e.target.value })}
               />
             </label>
-            <label className="block w-24 shrink-0">
-              <span className="mb-1 block text-xs text-muted">الكمية</span>
-              <input
-                className={field}
-                value={row.qty}
-                placeholder="—"
-                inputMode="numeric"
-                dir="ltr"
-                aria-label={`كمية اللون ${i + 1}`}
-                onChange={(e) => set(row.key, { qty: e.target.value })}
-              />
-            </label>
-            <button
-              type="button"
-              aria-label={`حذف اللون ${i + 1}`}
-              className="grid h-11 w-11 shrink-0 place-items-center rounded border border-red-200 text-red-600"
-              onClick={() => onChange((list) => list.filter((r) => r.key !== row.key))}
-            >
-              <Trash2 size={17} />
-            </button>
+
+            {sizes.length > 0 ? (
+              <div>
+                <span className="mb-1 block text-xs text-muted">كمية كل مقاس</span>
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                  {sizes.map((size) => (
+                    <label key={size} className="block">
+                      <span className="mb-1 block text-center text-xs font-bold text-ink">{size}</span>
+                      <input
+                        className={`${field} !px-2 text-center`}
+                        value={row.sizeQty[size] ?? ''}
+                        placeholder="—"
+                        inputMode="numeric"
+                        dir="ltr"
+                        aria-label={`كمية مقاس ${size} في اللون ${i + 1}`}
+                        onChange={(e) => set(row.key, { sizeQty: { ...row.sizeQty, [size]: e.target.value } })}
+                      />
+                    </label>
+                  ))}
+                </div>
+                {whole && (
+                  <p className="mt-2 rounded bg-amber-50 p-2 text-xs leading-relaxed text-amber-800">
+                    لهذا اللون كمية إجمالية: {row.qty}. اكتب كمية كل مقاس لتحلّ محلّها.{' '}
+                    <button type="button" className="underline" onClick={() => set(row.key, { qty: '' })}>
+                      إزالتها
+                    </button>
+                  </p>
+                )}
+              </div>
+            ) : (
+              <label className="block w-32">
+                <span className="mb-1 block text-xs text-muted">الكمية</span>
+                <input
+                  className={field}
+                  value={row.qty}
+                  placeholder="—"
+                  inputMode="numeric"
+                  dir="ltr"
+                  aria-label={`كمية اللون ${i + 1}`}
+                  onChange={(e) => set(row.key, { qty: e.target.value })}
+                />
+              </label>
+            )}
           </div>
-          <label className="block">
-            <span className="mb-1 block text-xs text-muted">المقاسات المتوفّرة في هذا اللون (افصل بفاصلة)</span>
-            <input
-              className={field}
-              value={row.sizes}
-              placeholder="38، 40، 42"
-              aria-label={`مقاسات اللون ${i + 1}`}
-              onChange={(e) => set(row.key, { sizes: e.target.value })}
-            />
-            <Chips text={row.sizes} />
-          </label>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
 
 /** صفّ لون جديد فارغ. */
-const blankRow = (key) => ({ key, name: '', qty: '', sizes: '' });
+const blankRow = (key) => ({ key, name: '', qty: '', sizes: '', sizeQty: {} });
+
+/** صفّ المحرّر → خيار لون كما يُحفظ: كمية لكل مقاس إن كُتبت، وإلا كمية اللون. */
+function rowToVariant(row) {
+  const sizes = splitList(row.sizes);
+  const sizeQty = {};
+  sizes.forEach((size) => {
+    const qty = toQty(row.sizeQty[size]);
+    if (qty !== null) sizeQty[size] = qty;
+  });
+  const bySize = Object.keys(sizeQty).length > 0;
+  return { name: row.name.trim(), sizes, qty: bySize ? null : toQty(row.qty), ...(bySize ? { sizeQty } : {}) };
+}
+
+/** خانة «تظهر في الواجهة» تحت كل صورة. */
+function StageToggle({ checked, onChange, label }) {
+  return (
+    <label className="flex min-h-10 cursor-pointer items-center justify-center gap-1.5 border-t border-ink/10 px-1 text-xs text-ink">
+      <input type="checkbox" className="h-4 w-4" checked={checked} onChange={onChange} aria-label={label} />
+      في الواجهة
+    </label>
+  );
+}
 
 export default function LookEditor({ look, isNew, order, onClose }) {
   const [form, setForm] = useState({
     name: look.name || '',
     category: look.category || '',
     price: look.price ? String(look.price) : '',
+    oldPrice: look.oldPrice ? String(look.oldPrice) : '',
     description: look.description || '',
     inStock: look.inStockFlag !== false,
     hidden: look.hidden === true,
@@ -131,8 +176,10 @@ export default function LookEditor({ look, isNew, order, onClose }) {
     const saved = (look.variants || []).map((v) => ({
       key: newKey(),
       name: v.name,
-      qty: v.qty === null ? '' : String(v.qty),
+      // مع كميات المقاسات تكون كمية اللون مجموعها المشتقّ، فلا تُعرض خانتها.
+      qty: v.sizeQty && Object.keys(v.sizeQty).length ? '' : v.qty === null ? '' : String(v.qty),
       sizes: v.sizes.join('، '),
+      sizeQty: Object.fromEntries(Object.entries(v.sizeQty || {}).map(([size, n]) => [size, String(n)])),
     }));
     return saved.length ? saved : [blankRow(newKey())];
   });
@@ -141,11 +188,20 @@ export default function LookEditor({ look, isNew, order, onClose }) {
     (look.figures || []).map((f) => ({ ...f, colorKey: rows.find((r) => r.name === f.color)?.key })),
   );
   const [gallery, setGallery] = useState(look.gallery || []);
+  // صور العرض المختارة للواجهة المتنقلة. undefined = لم يُختر: تلقائي (أنظر stageFor).
+  const [chosen, setChosen] = useState(look.stageImages);
   const [pieces, setPieces] = useState(look.pieces || []);
   const [busy, setBusy] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const onStage = stageFor(figures, gallery, chosen);
+  const photoOnStage = (url) => onStage.some((f) => f.photo && f.url === url);
+  const togglePhoto = (url) => {
+    const now = onStage.filter((f) => f.photo).map((f) => f.url);
+    setChosen(now.includes(url) ? now.filter((u) => u !== url) : [...now, url]);
+  };
 
   const onBusy = (delta) => setBusy((n) => n + delta);
   const set = (key) => (e) => {
@@ -174,15 +230,18 @@ export default function LookEditor({ look, isNew, order, onClose }) {
   const save = async (e) => {
     e.preventDefault();
     if (!form.name.trim()) return setError('اكتب اسم الموديل');
-    if ([form.price, ...pieces.map((p) => p.price)].some(isBadPrice)) {
+    if ([form.price, form.oldPrice, ...pieces.map((p) => p.price)].some(isBadPrice)) {
       return setError('السعر أرقام فقط، مثل 4500');
+    }
+    if (toPrice(form.oldPrice) && toPrice(form.oldPrice) <= toPrice(form.price)) {
+      return setError('السعر قبل التخفيض يجب أن يكون أكبر من السعر الحالي');
     }
     if (!figures.length && !gallery.length) return setError('أضف صورة واحدة على الأقل');
 
     // صفّ فارغ تماماً (أُضيف ولم يُملأ) يُهمَل.
     const used = rows.filter((r) => r.name.trim() || r.qty.trim() || r.sizes.trim());
-    const bad = used.find((r) => isBadQty(r.qty));
-    if (bad) return setError(`كمية اللون «${bad.name.trim() || '؟'}» عدد صحيح فقط، مثل 5`);
+    const bad = used.find((r) => isBadQty(r.qty) || splitList(r.sizes).some((s) => isBadQty(r.sizeQty[s])));
+    if (bad) return setError(`كميات اللون «${bad.name.trim() || '؟'}» أعداد صحيحة فقط، مثل 5`);
     // لون واحد يمكن تركه بلا اسم (مقاسات وكمية فقط)، أما أكثر فلكل لون اسمه.
     if (used.length > 1 && used.some((r) => !r.name.trim())) return setError('اكتب اسم كل لون');
     const names = used.map((r) => r.name.trim()).filter(Boolean);
@@ -193,7 +252,7 @@ export default function LookEditor({ look, isNew, order, onClose }) {
     setError('');
     try {
       const nameOf = new Map(used.map((r) => [r.key, r.name.trim()]));
-      const variants = used.map((r) => ({ name: r.name.trim(), qty: toQty(r.qty), sizes: splitList(r.sizes) }));
+      const variants = variantsFrom({ variants: used.map(rowToVariant) });
       const batch = writeBatch(db);
       // الكمية المكتوبة = المتبقّي الآن: وثائق المخزون تُضبط عليها في الحفظ نفسه.
       writeStock(batch, look.id, variants, look.variants || []);
@@ -202,6 +261,7 @@ export default function LookEditor({ look, isNew, order, onClose }) {
           name: form.name.trim(),
           category: form.category.trim(),
           price: form.price,
+          oldPrice: form.oldPrice,
           description: form.description.trim(),
           variants,
           inStock: form.inStock,
@@ -209,6 +269,7 @@ export default function LookEditor({ look, isNew, order, onClose }) {
           // لون الصورة = اسم صفّ لونها الآن (أو بلا لون إن حُذف صفّه).
           figures: figures.map(({ colorKey, ...figure }) => ({ ...figure, color: nameOf.get(colorKey) || '' })),
           images: gallery,
+          stageImages: chosen?.filter((u) => gallery.includes(u)),
           pieces,
           order,
         }),
@@ -255,6 +316,9 @@ export default function LookEditor({ look, isNew, order, onClose }) {
           <Field label="السعر (د.ج) — فارغ يعني «عند الطلب»">
             <input className={input} value={form.price} onChange={set('price')} inputMode="numeric" dir="ltr" />
           </Field>
+          <Field label="السعر قبل التخفيض (اختياري، يظهر مشطوباً)">
+            <input className={input} value={form.oldPrice} onChange={set('oldPrice')} inputMode="numeric" dir="ltr" />
+          </Field>
           <Field label="الفئة (تظهر أعلى الموقع)">
             <input className={input} value={form.category} onChange={set('category')} placeholder="فساتين" />
           </Field>
@@ -278,7 +342,7 @@ export default function LookEditor({ look, isNew, order, onClose }) {
 
       <Section
         title={`الألوان والمقاسات والكمية (${rows.filter((r) => r.name.trim()).length})`}
-        hint="أضف كل لون في صفّ: اسمه وكميته والمقاسات المتوفّرة فيه. الزبونة ترى مقاسات اللون الذي تختاره فقط، واللون الذي كميته 0 يظهر «نفد». اترك الكمية فارغة إن لم تعدّها."
+        hint="أضف كل لون في صفّ: اسمه ومقاساته، ثم اكتب كمية كل مقاس. الكمية تنقص مع كل طلبية، والمقاس الذي كميته 0 يظهر «نفد». اترك الخانة فارغة إن لم تعدّه."
       >
         <ColorRows rows={rows} onChange={setRows} />
         <button
@@ -291,8 +355,8 @@ export default function LookEditor({ look, isNew, order, onClose }) {
       </Section>
 
       <Section
-        title={`القوامات في منصة العرض (${figures.length})`}
-        hint="صور هذا المنتج كاملة بخلفية شفافة أو بيضاء أو «مربعات»، والخلفية تُزال تلقائياً. إن كان بعدّة ألوان: صورة لكل لون، واختر لون كل صورة من الألوان التي أضفتها فوق. بلا قوام لا يظهر في منصة العرض."
+        title={`القوامات في الواجهة المتنقلة (${figures.length})`}
+        hint="صور هذا المنتج كاملة بخلفية شفافة أو بيضاء أو «مربعات»، والخلفية تُزال تلقائياً. إن كان بعدّة ألوان: صورة لكل لون، واختر لون كل صورة من الألوان التي أضفتها فوق. أزل علامة «في الواجهة» لإخفاء صورة من الصفحة الرئيسية."
       >
         <ImageList
           items={figures}
@@ -301,6 +365,7 @@ export default function LookEditor({ look, isNew, order, onClose }) {
           srcOf={(f) => f.url}
           withUrl={(item, turned) => ({ ...item, ...turned })}
           extra={(item, i) => (
+            <>
             <select
               className="w-full border-t border-ink/10 bg-white px-1 py-2 text-center text-sm outline-none focus:bg-ivory"
               value={item.colorKey ?? ''}
@@ -322,6 +387,12 @@ export default function LookEditor({ look, isNew, order, onClose }) {
                   </option>
                 ))}
             </select>
+            <StageToggle
+              checked={!item.hide}
+              label={`القوام ${i + 1} يظهر في الواجهة المتنقلة`}
+              onChange={() => setFigures((list) => list.map((f, k) => (k === i ? { ...f, hide: !f.hide } : f)))}
+            />
+            </>
           )}
           onBusy={onBusy}
           addLabel="أضف قوامات"
@@ -330,14 +401,24 @@ export default function LookEditor({ look, isNew, order, onClose }) {
 
       <Section
         title={`صور العرض (${gallery.length})`}
-        hint="أي صور للموديل كما هي، بلا حدّ لعددها. تظهر في صفحة الموديل، والأولى هي الغلاف."
+        hint="أي صور للموديل كما هي، بلا حدّ لعددها. تظهر في صفحة الموديل، والأولى هي الغلاف. ضع علامة «في الواجهة» لتظهر الصورة في العرض المتنقل بالصفحة الرئيسية."
       >
         <ImageList
           items={gallery}
           onChange={setGallery}
           upload={async (file) => [(await uploadPhoto(file)).url]}
           srcOf={(url) => url}
-          withUrl={(_, turned) => turned.url}
+          withUrl={(old, turned) => {
+            setChosen((list) => list?.map((u) => (u === old ? turned.url : u)));
+            return turned.url;
+          }}
+          extra={(url, i) => (
+            <StageToggle
+              checked={photoOnStage(url)}
+              label={`صورة العرض ${i + 1} تظهر في الواجهة المتنقلة`}
+              onChange={() => togglePhoto(url)}
+            />
+          )}
           onBusy={onBusy}
           addLabel="أضف صوراً"
         />
@@ -390,6 +471,12 @@ export default function LookEditor({ look, isNew, order, onClose }) {
           </button>
         </div>
       </Section>
+
+      {!onStage.length && (figures.length > 0 || gallery.length > 0) && (
+        <p className="rounded bg-amber-50 p-3 text-sm text-amber-800" role="status">
+          هذا الموديل لن يظهر في الواجهة المتنقلة: لم تُعلَّم أي صورة «في الواجهة».
+        </p>
+      )}
 
       {error && <p className="rounded bg-red-50 p-3 text-sm text-red-700" role="alert">{error}</p>}
 

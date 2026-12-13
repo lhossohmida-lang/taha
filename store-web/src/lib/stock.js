@@ -5,22 +5,26 @@
  */
 import { doc } from 'firebase/firestore';
 import { stockRef } from './catalog';
-import { stockId } from './variants';
+import { stockEntries, stockId } from './variants';
 
-export const stockDoc = (lookId, color) => doc(stockRef(), stockId(lookId, color));
+export const stockDoc = (id) => doc(stockRef(), id);
 
 /**
- * يكتب في [batch] وثائق مخزون ألوان الموديل (الكميات المحدَّدة فقط)، ويحذف
- * وثائق الألوان التي حُذفت أو لم تعد لها كمية. [previous] ألوانه قبل الحفظ.
+ * يكتب في [batch] وثائق مخزون الموديل (مقاساً مقاساً)، ويحذف ما لم يعد له
+ * عدّ. [previous] ألوانه كما فُتح بها المحرّر.
+ *
+ * ما لم يغيّره صاحب المحل لا يُكتب: طلبية وصلت والمحرّر مفتوح تبقى محسوبة.
  */
 export function writeStock(batch, lookId, variants, previous = []) {
+  const before = new Map(stockEntries(lookId, previous).map((e) => [e.id, e.data.remaining]));
   const kept = new Set();
-  variants.forEach((v) => {
-    if (v.qty === null || v.qty === undefined) return;
-    kept.add(stockId(lookId, v.name));
-    batch.set(stockDoc(lookId, v.name), { lookId, color: v.name, remaining: v.qty });
+  stockEntries(lookId, variants).forEach((e) => {
+    kept.add(e.id);
+    if (before.get(e.id) !== e.data.remaining) batch.set(stockDoc(e.id), e.data);
   });
-  previous.forEach((v) => {
-    if (!kept.has(stockId(lookId, v.name))) batch.delete(stockDoc(lookId, v.name));
+  // وثيقة اللون كله تُحذف أيضاً حين يصير العدّ بالمقاس.
+  const gone = new Set([...before.keys(), ...[...previous, ...variants].map((v) => stockId(lookId, v.name))]);
+  gone.forEach((id) => {
+    if (!kept.has(id)) batch.delete(stockDoc(id));
   });
 }

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Heart } from 'lucide-react';
-import { formatPrice, isAnimatedImage, optimizedImage } from '../lib/catalog';
+import { isAnimatedImage, optimizedImage } from '../lib/catalog';
+import Price from './Price';
 import { useDoubleTap, useQuickOrder } from './QuickOrder';
 import { useCart } from '../lib/cart';
 
@@ -64,7 +65,9 @@ export default function ProductGridCard({ product }) {
             {product.name}
           </Link>
         </h3>
-        <p className="mt-1 font-display text-lg text-gold">{formatPrice(product.price)}</p>
+        <p className="mt-1 font-display text-lg text-gold">
+          <Price price={product.price} oldPrice={product.oldPrice} />
+        </p>
       </div>
     </article>
   );

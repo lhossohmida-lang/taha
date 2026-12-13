@@ -4,11 +4,12 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { ChevronLeft, ChevronRight, Heart, ShoppingBag, ZoomIn } from 'lucide-react';
 import OrderPanel from '../components/OrderPanel';
 import Ornament from '../components/Ornament';
+import Price from '../components/Price';
 import { colorImage, formatPrice, isAnimatedImage, optimizedImage, useCatalog } from '../lib/catalog';
 import { WHATSAPP } from '../firebase';
 import { useCart } from '../lib/cart';
 import { turnImage } from '../lib/turn';
-import { isLow, isSoldOut, sizeAfterColor, sizesFor, variantOf } from '../lib/variants';
+import { isLow, isSizeSoldOut, isSoldOut, sizeAfterColor, sizeLeft, sizesFor, variantOf } from '../lib/variants';
 
 /** «بقيت قطعة واحدة / قطعتان / 3 قطع». */
 const leftText = (n) => (n === 1 ? 'بقيت قطعة واحدة' : n === 2 ? 'بقيت قطعتان' : `بقيت ${n} قطع`);
@@ -141,9 +142,10 @@ export default function ProductDetail() {
   const needsSize = sizeList.length > 0;
   const needsColor = product.colors.length > 0;
   const colorSoldOut = Boolean(variant && isSoldOut(variant));
+  const sizeSoldOut = Boolean(variant && size && isSizeSoldOut(variant, size));
   const priced = product.price > 0;
   const canAdd =
-    priced && product.inStock && !colorSoldOut && (!needsSize || size) && (!needsColor || color);
+    priced && product.inStock && !colorSoldOut && !sizeSoldOut && (!needsSize || size) && (!needsColor || color);
 
   const move = (delta) => {
     pickImage((active + delta + images.length) % images.length);
@@ -259,7 +261,9 @@ export default function ProductDetail() {
         <section className="min-w-0">
           <p className="text-xs tracking-widest text-muted">{product.category}</p>
           <h1 className="mt-1 font-display text-3xl text-ink md:text-4xl">{product.name}</h1>
-          <p className="mt-3 font-display text-2xl text-gold">{formatPrice(product.price)}</p>
+          <p className="mt-3 font-display text-2xl text-gold">
+            <Price price={product.price} oldPrice={product.oldPrice} />
+          </p>
 
           <p className="mt-2 text-xs">
             {product.inStock ? (
@@ -281,21 +285,28 @@ export default function ProductDetail() {
             <fieldset className="mt-6">
               <legend className="mb-2 text-xs text-muted">المقاس</legend>
               <div className="flex flex-wrap gap-2">
-                {sizeList.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => setSize(s)}
-                    aria-pressed={size === s}
-                    className={`min-h-11 min-w-11 max-w-full rounded-sm border px-4 text-sm transition ${
-                      size === s
-                        ? 'border-gold bg-gold/10 text-gold'
-                        : 'border-ink/15 text-ink hover:border-mauve'
-                    }`}
-                  >
-                    {s}
-                  </button>
-                ))}
+                {sizeList.map((s) => {
+                  const out = Boolean(variant && isSizeSoldOut(variant, s));
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => setSize(s)}
+                      aria-pressed={size === s}
+                      disabled={out}
+                      className={`min-h-11 min-w-11 max-w-full rounded-sm border px-4 text-sm transition ${
+                        out
+                          ? 'cursor-not-allowed border-ink/10 text-muted line-through opacity-60'
+                          : size === s
+                            ? 'border-gold bg-gold/10 text-gold'
+                            : 'border-ink/15 text-ink hover:border-mauve'
+                      }`}
+                    >
+                      {s}
+                      {out && <span className="ms-1 text-[11px]">(نفد)</span>}
+                    </button>
+                  );
+                })}
               </div>
             </fieldset>
           )}
@@ -333,10 +344,16 @@ export default function ProductDetail() {
                   );
                 })}
               </div>
-              {variant && isLow(variant) && (
-                <p className="mt-2 text-xs text-mauve-dark">{leftText(variant.qty)} من هذا اللون</p>
-              )}
             </fieldset>
+          )}
+
+          {/* تنبيه القلّة: للمقاس المختار، أو للون كله إن كان يُعدّ باللون. */}
+          {variant && size && isLow(variant, size) ? (
+            <p className="mt-2 text-xs text-mauve-dark">{leftText(sizeLeft(variant, size))} من هذا المقاس</p>
+          ) : (
+            variant && !size && isLow(variant) && (
+              <p className="mt-2 text-xs text-mauve-dark">{leftText(variant.qty)} من هذا اللون</p>
+            )
           )}
 
           {colorSoldOut && priced && product.inStock && (

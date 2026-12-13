@@ -8,12 +8,15 @@ import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, MessageCircle, Minus, Plus, X } from 'lucide-react';
 import CustomerFields from './CustomerFields';
 import { WHATSAPP } from '../firebase';
-import { absoluteUrl, colorImage, formatPrice, isAnimatedImage, optimizedImage } from '../lib/catalog';
+import { absoluteUrl, colorImage, formatPrice, isAnimatedImage, optimizedImage, useDeliveryFees } from '../lib/catalog';
+import { chosenDelivery } from '../lib/delivery';
+import DeliveryChoice, { DeliveryTotal } from './DeliveryChoice';
+import Price from './Price';
 import { useCart } from '../lib/cart';
 import { EMPTY_CUSTOMER, loadCustomer, saveCustomer, validateCustomer } from '../lib/customer';
 import { createOrder, whatsappLink, whatsappMessage } from '../lib/orders';
 import { turnImage } from '../lib/turn';
-import { isSoldOut, sizeAfterColor, sizesFor, variantOf } from '../lib/variants';
+import { isSizeSoldOut, isSoldOut, sizeAfterColor, sizeLeft, sizesFor, variantOf } from '../lib/variants';
 
 const QuickOrderContext = createContext(() => {});
 
@@ -84,8 +87,11 @@ function QuickOrderSheet({ request, onClose }) {
   const sizes = sizesFor(look, color);
   const variant = variantOf(look, color);
   const [qty, setQty] = useState(1);
-  // لا تُطلب قطع أكثر مما بقي من اللون.
-  const maxQty = variant && variant.qty !== null ? Math.max(1, Math.min(20, variant.qty)) : 20;
+  // لا تُطلب قطع أكثر مما بقي من المقاس (أو اللون).
+  const left = variant ? sizeLeft(variant, size) : null;
+  const maxQty = left !== null ? Math.max(1, Math.min(20, left)) : 20;
+  const fees = useDeliveryFees();
+  const [deliveryType, setDeliveryType] = useState('home');
   const imageFor = (c) => (piece ? piece.image : colorImage(look, c) || look.images[0] || '');
   const [image, setImage] = useState(() => imageFor(color));
   useEffect(() => setQty((q) => Math.min(q, maxQty)), [maxQty]);
@@ -151,6 +157,7 @@ function QuickOrderSheet({ request, onClose }) {
     if (sizes.length && !size) next.size = 'اختاري المقاس';
     if (colors.length && !color) next.color = 'اختاري اللون';
     if (variant && isSoldOut(variant)) next.color = 'هذا اللون نفد، اختاري لوناً آخر';
+    else if (variant && size && isSizeSoldOut(variant, size)) next.size = 'هذا المقاس نفد، اختاري غيره';
     if (withCustomer && editing) Object.assign(next, validateCustomer(customer));
     setErrors(next);
     const ok = Object.keys(next).length === 0;
@@ -184,9 +191,10 @@ function QuickOrderSheet({ request, onClose }) {
     setFailure('');
     const items = [line()];
     const type = available ? 'purchase' : 'inquiry';
+    const delivery = type === 'purchase' ? chosenDelivery(fees, customer.wilaya, deliveryType) : null;
     try {
-      const created = await createOrder({ customer, items, type });
-      setDone({ ...created, customer, items, total: item.price * qty, type });
+      const created = await createOrder({ customer, items, type, delivery });
+      setDone({ ...created, customer, items, total: item.price * qty + (delivery?.fee || 0), type, delivery });
     } catch (err) {
       console.error(err);
       setFailure(err.message || 'تعذّر إرسال الطلبية، حاولي مرة أخرى');
@@ -243,12 +251,13 @@ function QuickOrderSheet({ request, onClose }) {
               {options && <span className="text-muted"> ({options})</span>}
               <span className="text-muted"> × {qty}</span>
             </p>
+            <DeliveryTotal delivery={done.delivery} total={done.total} />
             <p className="mt-4 text-sm leading-relaxed text-muted">
               سنتصل بكِ على{' '}
               <strong className="text-ink" dir="ltr">
                 {done.customer.phone}
               </strong>{' '}
-              لتأكيد الطلبية والاتفاق على العربون وسعر التوصيل.
+              لتأكيد الطلبية والاتفاق على العربون{done.delivery ? '' : ' وسعر التوصيل'}.
             </p>
             <div className="mt-8 flex flex-col gap-3">
               {WHATSAPP && (
@@ -288,7 +297,9 @@ function QuickOrderSheet({ request, onClose }) {
               <div className="min-w-0 flex-1 pt-1">
                 {look.category && <p className="text-xs text-muted">{look.category}</p>}
                 <h3 className="mt-1 text-lg font-semibold leading-snug">{item.name}</h3>
-                <p className="mt-2 font-display text-lg">{formatPrice(item.price)}</p>
+                <p className="mt-2 font-display text-lg">
+                  <Price price={item.price} oldPrice={piece ? 0 : look.oldPrice} />
+                </p>
                 <p className={`mt-1 text-xs ${available ? 'text-green-700' : 'text-red-600'}`}>
                   {available ? 'متوفّر' : 'نفد حالياً — يمكنكِ الاستفسار عن توفّره'}
                 </p>
@@ -341,17 +352,22 @@ function QuickOrderSheet({ request, onClose }) {
                   المقاسات المتوفّرة
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  {sizes.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => pickSize(s)}
-                      aria-pressed={size === s}
-                      className={`${choiceClass(size === s)} min-w-11 justify-center px-4`}
-                    >
-                      {s}
-                    </button>
-                  ))}
+                  {sizes.map((s) => {
+                    const out = Boolean(variant && isSizeSoldOut(variant, s));
+                    return (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => pickSize(s)}
+                        aria-pressed={size === s}
+                        disabled={out}
+                        className={`${out ? 'inline-flex min-h-11 cursor-not-allowed items-center rounded-sm border border-ink/10 text-sm text-muted line-through opacity-60' : choiceClass(size === s)} min-w-11 justify-center px-4`}
+                      >
+                        {s}
+                        {out && <span className="ms-1 text-[11px]">(نفد)</span>}
+                      </button>
+                    );
+                  })}
                 </div>
                 {errors.size && (
                   <p className="mt-1 text-xs text-red-600" data-error>
@@ -421,11 +437,22 @@ function QuickOrderSheet({ request, onClose }) {
               )}
             </section>
 
+            {available && priced && (
+              <div className="px-5 pt-5 empty:hidden">
+                <DeliveryChoice fees={fees} wilaya={customer.wilaya} value={deliveryType} onChange={setDeliveryType} />
+              </div>
+            )}
+
             <footer className="sticky bottom-0 mt-6 border-t border-ink/10 bg-white px-5 pb-5 pt-4">
               <div className="mb-3 flex items-baseline justify-between">
                 <span className="text-sm text-muted">المجموع</span>
                 <span className="font-display text-lg">
-                  {priced ? formatPrice(item.price * qty) : 'نخبركِ بالسعر عند الاتصال'}
+                  {priced
+                    ? formatPrice(
+                        item.price * qty +
+                          ((available && chosenDelivery(fees, customer.wilaya, deliveryType)?.fee) || 0),
+                      )
+                    : 'نخبركِ بالسعر عند الاتصال'}
                 </span>
               </div>
               {failure && (

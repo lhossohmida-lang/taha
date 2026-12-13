@@ -5,7 +5,6 @@ import SiteHeader from '../components/SiteHeader';
 import {
   absoluteUrl,
   autoplaySeconds,
-  formatPrice,
   isAnimatedImage,
   optimizedImage,
   productPath,
@@ -17,7 +16,8 @@ import { useCart } from '../lib/cart';
 import { buildLineup } from '../lib/lineup';
 import { startRunway } from '../lib/runwayEngine';
 import { turnImage } from '../lib/turn';
-import { isSoldOut, sizesFor, variantOf } from '../lib/variants';
+import { isSizeSoldOut, isSoldOut, sizesFor, variantOf } from '../lib/variants';
+import Price from '../components/Price';
 import './runway.css';
 
 const HEART =
@@ -115,7 +115,10 @@ function Stage({ lineup, settings, position }) {
     const color = shown || only(look.colors);
     // مقاسات هذا اللون بالذات، لا كل مقاسات المنتج.
     const sizes = sizesFor(look, color);
-    const out = Boolean(variantOf(look, color) && isSoldOut(variantOf(look, color)));
+    const chosen = variantOf(look, color);
+    const out = Boolean(
+      chosen && (isSoldOut(chosen) || (sizes.length === 1 && isSizeSoldOut(chosen, sizes[0]))),
+    );
     // مقاس أو لون للاختيار، أو بلا سعر، أو نفد اللون: صفحة الموديل هي من تكمل الطلب.
     if (sizes.length > 1 || (look.colors.length > 1 && !color) || card.price <= 0 || !look.inStock || out) {
       navigate(productPath(look, shown));
@@ -142,7 +145,7 @@ function Stage({ lineup, settings, position }) {
         <div className="line">
           {slots.map((slot, i) => (
             <div
-              className={variantOf(i).anim ? 'm anim' : 'm'}
+              className={['m', variantOf(i).anim && 'anim', variantOf(i).photo && 'photo'].filter(Boolean).join(' ')}
               data-i={i}
               data-ratio={slot.figure.w && slot.figure.h ? slot.figure.w / slot.figure.h : undefined}
               key={i}
@@ -236,7 +239,9 @@ function Stage({ lineup, settings, position }) {
             </Link>
             <div className="meta" dir="rtl">
               <h3>{shown.color && card.look.colors.length > 1 ? `${card.name} — ${shown.color}` : card.name}</h3>
-              <span>{formatPrice(card.price)}</span>
+              <span>
+                <Price price={card.price} oldPrice={card.isPiece ? 0 : card.look.oldPrice} />
+              </span>
               <button
                 type="button"
                 className="add"

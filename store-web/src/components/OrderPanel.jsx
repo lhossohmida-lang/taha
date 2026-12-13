@@ -10,7 +10,9 @@ import { Link } from 'react-router-dom';
 import { CheckCircle2, MessageCircle } from 'lucide-react';
 import CustomerFields from './CustomerFields';
 import { WHATSAPP } from '../firebase';
-import { formatPrice, optimizedImage } from '../lib/catalog';
+import { formatPrice, optimizedImage, useDeliveryFees } from '../lib/catalog';
+import { chosenDelivery } from '../lib/delivery';
+import DeliveryChoice, { DeliveryTotal } from './DeliveryChoice';
 import { useCart } from '../lib/cart';
 import { EMPTY_CUSTOMER, loadCustomer, saveCustomer, validateCustomer } from '../lib/customer';
 import { createOrder, whatsappLink, whatsappMessage } from '../lib/orders';
@@ -46,6 +48,10 @@ export default function OrderPanel({ addedAt, onContinue }) {
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState('');
   const [done, setDone] = useState(null);
+  const fees = useDeliveryFees();
+  const [deliveryType, setDeliveryType] = useState('home');
+  const delivery = chosenDelivery(fees, customer.wilaya, deliveryType);
+  const total = subtotal + (delivery?.fee || 0);
   const box = useRef(null);
   const title = useRef(null);
 
@@ -85,8 +91,8 @@ export default function OrderPanel({ addedAt, onContinue }) {
     setSending(true);
     setFailure('');
     try {
-      const created = await createOrder({ customer, items, type: 'purchase' });
-      setDone({ ...created, customer, items, total: subtotal, type: 'purchase' });
+      const created = await createOrder({ customer, items, type: 'purchase', delivery });
+      setDone({ ...created, customer, items, total, type: 'purchase', delivery });
       clear();
     } catch (err) {
       console.error(err);
@@ -113,12 +119,13 @@ export default function OrderPanel({ addedAt, onContinue }) {
         <div className="mt-4 text-start">
           <Lines items={done.items} />
         </div>
+        <DeliveryTotal delivery={done.delivery} total={done.total} />
         <p className="mt-4 text-sm leading-relaxed text-muted">
           سنتصل بكِ على{' '}
           <strong className="text-ink" dir="ltr">
             {done.customer.phone}
           </strong>{' '}
-          لتأكيد الطلبية والاتفاق على العربون وسعر التوصيل.
+          لتأكيد الطلبية والاتفاق على العربون{done.delivery ? '' : ' وسعر التوصيل'}.
         </p>
         <div className="mt-5 flex flex-col gap-3 sm:flex-row-reverse">
           {WHATSAPP && (
@@ -205,6 +212,16 @@ export default function OrderPanel({ addedAt, onContinue }) {
           </div>
         )}
       </section>
+
+      {delivery && (
+        <div className="mt-4 space-y-2">
+          <DeliveryChoice fees={fees} wilaya={customer.wilaya} value={deliveryType} onChange={setDeliveryType} />
+          <div className="flex items-baseline justify-between">
+            <span className="text-sm text-muted">المجموع مع التوصيل</span>
+            <span className="font-display text-lg text-gold">{formatPrice(total)}</span>
+          </div>
+        </div>
+      )}
 
       {failure && (
         <p className="mt-4 rounded-sm border border-red-200 bg-red-50 p-3 text-sm text-red-700">{failure}</p>

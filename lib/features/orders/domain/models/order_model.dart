@@ -149,10 +149,12 @@ class OrderStatusEntry {
   }
 }
 
-/// معرّف وثيقة مخزون لون موديل في المتجر (webStore/{store}/stock). يطابق
-/// stockId في store-web/src/lib/variants.js حرفاً بحرف، وإلا لا يُرجَع المخزون.
-String webStockId(String lookId, String color) =>
-    '${lookId}__${Uri.encodeComponent(color.isEmpty ? '_' : color)}';
+/// معرّف وثيقة مخزون موديل في المتجر (webStore/{store}/stock): بالمقاس، أو
+/// باللون كله إن لم يُذكر مقاس. يطابق stockId في store-web/src/lib/variants.js
+/// حرفاً بحرف، وإلا لا يُرجَع المخزون.
+String webStockId(String lookId, String color, [String size = '']) =>
+    '${lookId}__${Uri.encodeComponent(color.isEmpty ? '_' : color)}'
+    '${size.isEmpty ? '' : '__${Uri.encodeComponent(size)}'}';
 
 class StoreOrder {
   final String id;
@@ -191,17 +193,32 @@ class StoreOrder {
     this.stockRestored = false,
   });
 
-  /// الكمية الواجب إرجاعها إلى مخزون المتجر عند الإلغاء: معرّف الوثيقة ← القطع.
-  /// فارغة إن لم يُنقص شيء أو سبق إرجاعه. تجمع المقاسات المختلفة للّون الواحد.
-  Map<String, int> get webStockToRestore {
-    if (isInquiry || !stockDeducted || stockRestored) return const {};
-    final needs = <String, int>{};
-    for (final item in items) {
-      if (item.productId.isEmpty || item.qty <= 0) continue;
-      final id = webStockId(item.productId, item.color);
-      needs[id] = (needs[id] ?? 0) + item.qty;
+  /// هل بقي ما يُرجَع إلى مخزون المتجر عند الإلغاء.
+  bool get restoresWebStock => !isInquiry && stockDeducted && !stockRestored;
+
+  Iterable<OrderItem> get _restorable => restoresWebStock
+      ? items.where((i) => i.productId.isNotEmpty && i.qty > 0)
+      : const <OrderItem>[];
+
+  /// كل وثائق المخزون التي قد تخصّ الطلبية، تُقرأ قبل [webStockReturns].
+  Set<String> get webStockCandidates => {
+        for (final item in _restorable) ...[
+          webStockId(item.productId, item.color),
+          if (item.size.isNotEmpty) webStockId(item.productId, item.color, item.size),
+        ],
+      };
+
+  /// القطع الراجعة لكل وثيقة موجودة: وثيقة المقاس أولاً، وإلا وثيقة اللون
+  /// (كما يفعل stockNeeds في الموقع). [exists] يقول هل الوثيقة موجودة.
+  Map<String, int> webStockReturns(bool Function(String id) exists) {
+    final back = <String, int>{};
+    for (final item in _restorable) {
+      final bySize = item.size.isEmpty ? null : webStockId(item.productId, item.color, item.size);
+      final byColor = webStockId(item.productId, item.color);
+      final id = bySize != null && exists(bySize) ? bySize : (exists(byColor) ? byColor : null);
+      if (id != null) back[id] = (back[id] ?? 0) + item.qty;
     }
-    return needs;
+    return back;
   }
 
   bool get isInquiry => type == 'inquiry';

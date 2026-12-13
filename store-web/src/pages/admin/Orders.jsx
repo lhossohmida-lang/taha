@@ -3,6 +3,7 @@ import { MessageCircle, Phone } from 'lucide-react';
 import { useState } from 'react';
 import { cancelOrder, setDepositPaid, setOrderStatus } from '../../lib/adminOrders';
 import { formatPrice, optimizedImage } from '../../lib/catalog';
+import { DELIVERY_LABEL } from '../../lib/delivery';
 import {
   byStatus,
   NEXT_LABEL,
@@ -137,7 +138,12 @@ function OrderCard({ order }) {
           </ul>
 
           <div className="space-y-1">
-            {order.deliveryFee > 0 && <Line label="التوصيل" value={formatPrice(order.deliveryFee)} />}
+            {order.deliveryFee > 0 && (
+              <Line
+                label={`التوصيل ${DELIVERY_LABEL[customer.delivery] || ''}`.trim()}
+                value={formatPrice(order.deliveryFee)}
+              />
+            )}
             <Line label="المجموع" value={formatPrice(order.total)} strong />
             {deposit.required > 0 && (
               <Line

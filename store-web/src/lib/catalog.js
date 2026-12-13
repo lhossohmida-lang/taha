@@ -7,14 +7,16 @@
 import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { useEffect, useMemo, useState } from 'react';
 import { db, STORE_ID } from '../firebase';
+import { stageFor } from './lineup';
 import { SAMPLE_LOOKS } from './sample';
-import { allSoldOut, splitList, stockId, strings, unique, variantsFrom, withStock } from './variants';
+import { allSoldOut, splitList, stockEntries, strings, unique, variantsFrom, withStock } from './variants';
 
 export { splitList };
 
 export const looksRef = () => collection(db, 'webStore', STORE_ID, 'looks');
 export const stockRef = () => collection(db, 'webStore', STORE_ID, 'stock');
 export const settingsRef = () => doc(db, 'webStore', STORE_ID, 'meta', 'settings');
+export const deliveryRef = () => doc(db, 'webStore', STORE_ID, 'meta', 'delivery');
 
 export const DEFAULT_SETTINGS = {
   title: 'تشكيلة 2027',
@@ -59,6 +61,8 @@ const toFigure = (f) => ({
   h: Number(f.h) || 0,
   color: typeof f.color === 'string' ? f.color.trim() : '',
   anim: f.anim === true || GIF.test(f.url),
+  // أخفاه صاحب المحل من الواجهة المتنقلة (يبقى في صفحة المنتج).
+  hide: f.hide === true,
 });
 
 export function normalizeLook(id, d = {}, stock = null) {
@@ -80,6 +84,8 @@ export function normalizeLook(id, d = {}, stock = null) {
     name: d.name || '',
     description: d.description || '',
     price: Number(d.price || 0),
+    // السعر قبل التخفيض: يُعرض مشطوباً حين يكون أكبر من السعر الحالي.
+    oldPrice: Number(d.oldPrice || 0) > Number(d.price || 0) && Number(d.price || 0) > 0 ? Number(d.oldPrice) : 0,
     category: d.category || '',
     // لكل لون كميته ومقاساته. وثائق قديمة تُحوَّل: كل لون له كل المقاسات.
     variants,
@@ -93,6 +99,9 @@ export function normalizeLook(id, d = {}, stock = null) {
     hidden: d.hidden === true,
     order: Number(d.order || 0),
     figures,
+    // اختيار صور العرض للواجهة: undefined = لم يُختر (تلقائي).
+    stageImages: Array.isArray(d.stageImages) ? strings(d.stageImages) : undefined,
+    stage: stageFor(figures, images, d.stageImages),
     pieces: (Array.isArray(d.pieces) ? d.pieces : []).filter((p) => p?.name),
     // الصور المرفوعة كما هي، بلا خلط مع القوامات (لوحة التحكم تحفظهما منفصلين).
     gallery: images,
@@ -142,6 +151,8 @@ export function lookDocument(look) {
     name: look.name,
     category: look.category || '',
     price: toPrice(look.price),
+    ...(toPrice(look.oldPrice) ? { oldPrice: toPrice(look.oldPrice) } : {}),
+    ...(Array.isArray(look.stageImages) ? { stageImages: look.stageImages } : {}),
     description: look.description || '',
     variants,
     // الحقلان القديمان يبقيان مشتقّين من الخيارات: كل ما يقرؤهما (التطبيق،
@@ -150,12 +161,13 @@ export function lookDocument(look) {
     colors: unique([...variants.map((v) => v.name), ...figureColors]),
     inStock: look.inStock !== false,
     hidden: look.hidden === true,
-    figures: (look.figures || []).map(({ url, w, h, color, anim }) => ({
+    figures: (look.figures || []).map(({ url, w, h, color, anim, hide }) => ({
       url,
       w: w || 0,
       h: h || 0,
       ...(color?.trim() ? { color: color.trim() } : {}),
       ...(anim ? { anim: true } : {}),
+      ...(hide ? { hide: true } : {}),
     })),
     images: look.images || [],
     pieces: (look.pieces || [])
@@ -163,6 +175,20 @@ export function lookDocument(look) {
       .map((p) => ({ name: p.name.trim(), price: toPrice(p.price), image: p.image || '' })),
     order: look.order || 0,
   };
+}
+
+/** أسعار التوصيل المحفوظة (انظر delivery.js): {'16': {home, desk}} أو {}. */
+export function useDeliveryFees() {
+  const [fees, setFees] = useState({});
+  useEffect(() => {
+    if (!STORE_ID) return undefined;
+    return onSnapshot(
+      deliveryRef(),
+      (snap) => setFees(snap.data()?.fees || {}),
+      (err) => console.error('delivery snapshot error', err),
+    );
+  }, []);
+  return fees;
 }
 
 export const sortLooks = (list) =>
@@ -222,9 +248,7 @@ export function useAllLooks() {
   const unsynced = useMemo(() => {
     if (!docs || !stock) return [];
     return docs.flatMap((d) =>
-      (Array.isArray(d.data.variants) ? d.data.variants : [])
-        .filter((v) => Number.isInteger(v?.qty) && v.qty >= 0 && !stock.has(stockId(d.id, v.name)))
-        .map((v) => ({ lookId: d.id, color: v.name || '', remaining: v.qty })),
+      stockEntries(d.id, variantsFrom({ variants: d.data.variants })).filter((e) => !stock.has(e.id)),
     );
   }, [docs, stock]);
 

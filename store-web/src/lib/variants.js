@@ -1,11 +1,13 @@
 /**
- * ألوان المنتج: لكل لون كميته والمقاسات المتوفّرة فيه.
+ * ألوان المنتج: لكل لون مقاساته المتوفّرة، ولكل مقاس كميته.
  *
  * ملف صِرف بلا Firebase ولا React، حتى يُختبر مباشرة (npm test).
  *
  * الشكل المحفوظ في وثيقة الموديل:
- *   variants: [{ name: 'أسود', qty: 5, sizes: ['38', '40'] }]
- * qty = null تعني «لم تُحدَّد» (متوفّر دون عدّ). qty = 0 تعني نفد هذا اللون.
+ *   variants: [{ name: 'أسود', sizes: ['38', '40'], sizeQty: { '38': 3, '40': 0 } }]
+ * مقاس غير مذكور في sizeQty = كميته غير محدّدة (متوفّر دون عدّ)، و0 = نفد.
+ * qty كمية اللون كله: للون بلا مقاسات، وللوثائق القديمة التي عُدّت بالألوان.
+ * وحين توجد sizeQty تصير qty مجموعها (أو null إن بقي مقاس بلا عدّ).
  * وثائق قديمة بلا variants تُقرأ من colors وsizes: لكل لون كل المقاسات.
  */
 
@@ -52,15 +54,33 @@ export function toQty(value) {
 /** كُتب شيء في خانة الكمية ولا يُقرأ عدداً صحيحاً. */
 export const isBadQty = (value) => String(value ?? '').trim() !== '' && toQty(value) === null;
 
-const cleanVariant = (v) => ({
-  name: typeof v?.name === 'string' ? v.name.trim() : '',
-  qty: toQty(v?.qty),
-  sizes: unique(
+/** مقاسات هذا اللون تُعدّ واحداً واحداً. */
+export const countsBySize = (variant) =>
+  variant.sizes?.length > 0 && Object.keys(variant.sizeQty || {}).length > 0;
+
+/** مجموع كميات المقاسات، أو null إن بقي مقاس بلا عدّ. */
+const total = (sizes, sizeQty) =>
+  sizes.every((s) => Number.isInteger(sizeQty[s])) ? sizes.reduce((n, s) => n + sizeQty[s], 0) : null;
+
+const cleanVariant = (v) => {
+  const sizes = unique(
     (Array.isArray(v?.sizes) ? v.sizes : typeof v?.sizes === 'string' ? [v.sizes] : [])
       .filter((s) => typeof s === 'string')
       .flatMap(splitList),
-  ),
-});
+  );
+  const sizeQty = {};
+  sizes.forEach((size) => {
+    const qty = toQty(v?.sizeQty?.[size]);
+    if (qty !== null) sizeQty[size] = qty;
+  });
+  const counted = Object.keys(sizeQty).length > 0;
+  return {
+    name: typeof v?.name === 'string' ? v.name.trim() : '',
+    qty: counted ? total(sizes, sizeQty) : toQty(v?.qty),
+    sizes,
+    ...(counted ? { sizeQty } : {}),
+  };
+};
 
 const sizesUnion = (variants) => unique(variants.flatMap((v) => v.sizes));
 
@@ -97,56 +117,131 @@ export function variantsFrom({ variants, colors, sizes, figureColors = [] } = {}
   return all.length ? [{ name: '', qty: null, sizes: all }] : [];
 }
 
-/** نفد هذا اللون (كميته صفر). غير المحدّدة لا تنفد. */
-export const isSoldOut = (variant) => variant.qty !== null && variant.qty <= 0;
+/** المتبقّي من هذا المقاس، أو null إن كان بلا عدّ. */
+export function sizeLeft(variant, size) {
+  if (countsBySize(variant)) return Number.isInteger(variant.sizeQty[size]) ? variant.sizeQty[size] : null;
+  return variant.qty;
+}
 
-/** بقيت قطع قليلة من هذا اللون. */
-export const isLow = (variant) => variant.qty !== null && variant.qty > 0 && variant.qty <= 3;
+/** نفد هذا المقاس من هذا اللون. */
+export const isSizeSoldOut = (variant, size) => {
+  const left = sizeLeft(variant, size);
+  return left !== null && left <= 0;
+};
+
+/** نفد هذا اللون: كل مقاساته، أو كميته إن كان يُعدّ باللون. */
+export const isSoldOut = (variant) =>
+  countsBySize(variant)
+    ? variant.sizes.every((size) => isSizeSoldOut(variant, size))
+    : variant.qty !== null && variant.qty <= 0;
+
+/** بقيت قطع قليلة: من المقاس إن ذُكر، وإلا من اللون كله إن كان يُعدّ باللون. */
+export const isLow = (variant, size) => {
+  if (countsBySize(variant) && !size) return false;
+  const left = size ? sizeLeft(variant, size) : variant.qty;
+  return left !== null && left > 0 && left <= 3;
+};
 
 /** نفدت كل الألوان. */
 export const allSoldOut = (variants) => variants.length > 0 && variants.every(isSoldOut);
 
 /**
- * المخزون الحيّ: وثيقة لكل (موديل، لون) فيها الكمية المتبقّية، تنقص مع كل طلبية.
+ * المخزون الحيّ: وثيقة لكل (موديل، لون، مقاس) فيها المتبقّي، تنقص مع كل طلبية.
  * الزبونة لا تكتب في وثيقة الموديل نفسها (قواعد الأمان تمنعها)، فالعدّ هنا.
- * اللون بلا اسم (موديل بلا ألوان) يُرمز له بـ «_».
+ * لون بلا مقاسات له وثيقة واحدة بلا مقاس. اللون بلا اسم يُرمز له بـ «_».
  */
-export const stockId = (lookId, color) => `${lookId}__${encodeURIComponent(color || '_')}`;
+export const stockId = (lookId, color, size) =>
+  `${lookId}__${encodeURIComponent(color || '_')}${size ? `__${encodeURIComponent(size)}` : ''}`;
+
+/** وثائق المخزون التي يجب أن توجد لألوان موديل (الكميات المحدَّدة فقط). */
+export function stockEntries(lookId, variants) {
+  return variants.flatMap((v) => {
+    if (countsBySize(v)) {
+      return v.sizes
+        .filter((size) => Number.isInteger(v.sizeQty[size]))
+        .map((size) => ({
+          id: stockId(lookId, v.name, size),
+          data: { lookId, color: v.name, size, remaining: v.sizeQty[size] },
+        }));
+    }
+    return v.qty === null
+      ? []
+      : [{ id: stockId(lookId, v.name), data: { lookId, color: v.name, remaining: v.qty } }];
+  });
+}
 
 /**
- * الكمية المتبقّية فوق الألوان: حيث توجد وثيقة مخزون تُعتمد، وإلا تبقى الكمية
+ * المتبقّي الحيّ فوق الألوان: حيث توجد وثيقة مخزون تُعتمد، وإلا تبقى الكمية
  * المكتوبة في الموديل. [stock] خريطة {معرّف الوثيقة: المتبقّي}.
  */
 export function withStock(variants, lookId, stock) {
   if (!stock || !stock.size) return variants;
+  const live = (id, fallback) => {
+    const left = stock.get(id);
+    return Number.isInteger(left) ? Math.max(0, left) : fallback;
+  };
   return variants.map((v) => {
-    const left = stock.get(stockId(lookId, v.name));
-    return Number.isInteger(left) ? { ...v, qty: Math.max(0, left) } : v;
+    if (!countsBySize(v)) return { ...v, qty: live(stockId(lookId, v.name), v.qty) };
+    const sizeQty = {};
+    v.sizes.forEach((size) => {
+      const left = live(stockId(lookId, v.name, size), v.sizeQty[size]);
+      if (Number.isInteger(left)) sizeQty[size] = left;
+    });
+    return { ...v, sizeQty, qty: total(v.sizes, sizeQty) };
   });
 }
 
-/** ما تحتاجه سلّة من المخزون: سطر لكل (موديل، لون) بمجموع كمياته عبر المقاسات. */
-export function stockNeeds(items) {
+/**
+ * من أي وثائق مخزون تُؤخذ قطع سلّة (أو تُرجَع). لكل سطر وثيقة مقاسه إن وُجدت،
+ * وإلا وثيقة لونه، وإلا فلا عدّ. [has] يقول هل الوثيقة موجودة.
+ * يرجع سطراً لكل وثيقة بمجموع القطع.
+ */
+export function stockNeeds(items, has) {
   const needs = new Map();
   items.forEach((item) => {
-    const id = stockId(item.productId, item.color);
-    const found = needs.get(id) || { id, lookId: item.productId, color: item.color || '', name: item.name, qty: 0 };
+    const bySize = item.size ? stockId(item.productId, item.color, item.size) : null;
+    const byColor = stockId(item.productId, item.color);
+    let id = null;
+    let size = '';
+    if (bySize && has(bySize)) {
+      id = bySize;
+      size = item.size;
+    } else if (has(byColor)) {
+      id = byColor;
+    }
+    if (!id) return;
+    const found = needs.get(id) || { id, color: item.color || '', size, name: item.name, qty: 0 };
     found.qty += Number(item.qty) || 0;
     needs.set(id, found);
   });
-  return [...needs.values()];
+  return [...needs.values()].filter((n) => n.qty > 0);
 }
 
-/** خيار اللون المختار، أو null. */
-export const variantOf = (look, color) =>
-  (color && look.variants.find((v) => v.name === color)) || null;
+/** كل وثائق المخزون التي قد تخصّ سلّة، لقراءتها قبل stockNeeds. */
+export const stockCandidates = (items) =>
+  unique(
+    items.flatMap((item) => [
+      stockId(item.productId, item.color),
+      ...(item.size ? [stockId(item.productId, item.color, item.size)] : []),
+    ]),
+  );
+
+/** خيار اللون المختار، أو null. موديل بلا ألوان له خيار واحد بلا اسم. */
+export const variantOf = (look, color) => {
+  if (color) return look.variants.find((v) => v.name === color) || null;
+  return look.variants.length === 1 && !look.variants[0].name ? look.variants[0] : null;
+};
 
 /** مقاسات اللون المختار، وقبل اختياره كل مقاسات المنتج. */
 export const sizesFor = (look, color) => variantOf(look, color)?.sizes ?? look.sizes;
 
-/** المقاس بعد تغيير اللون: يبقى إن كان متوفّراً في اللون الجديد، وإلا يُختار الوحيد أو يُفرَّغ. */
+/**
+ * المقاس بعد تغيير اللون: يبقى إن كان متوفّراً في اللون الجديد، وإلا يُختار
+ * الوحيد المتوفّر أو يُفرَّغ.
+ */
 export function sizeAfterColor(look, color, size) {
-  const list = sizesFor(look, color);
+  const variant = variantOf(look, color);
+  const list = sizesFor(look, color).filter((s) => !variant || !isSizeSoldOut(variant, s));
   if (list.includes(size)) return size;
   return list.length === 1 ? list[0] : '';
 }

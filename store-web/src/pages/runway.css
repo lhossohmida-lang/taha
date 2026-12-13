@@ -71,6 +71,14 @@ html.mv-lock body {
 .mv .m img:not([src]) {
   visibility: hidden;
 }
+/* صورة عرض عادية (بخلفيتها): إطار بزوايا مدوّرة بدل القوام المقصوص. */
+.mv .m.photo img {
+  object-fit: cover;
+  border-radius: 14px;
+}
+.mv .m.photo::before {
+  display: none;
+}
 .mv .m::before {
   content: '';
   position: absolute;
@@ -296,7 +304,7 @@ html.mv-lock body {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.mv .meta span {
+.mv .meta > span {
   display: block;
   grid-column: 1;
   margin-top: calc(4 * var(--u));

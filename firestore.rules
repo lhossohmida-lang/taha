@@ -61,7 +61,7 @@ service cloud.firestore {
       allow write: if request.auth != null && request.auth.uid == storeId;
     }
 
-    // مخزون ألوان الموديلات: وثيقة لكل (موديل، لون) فيها الكمية المتبقّية.
+    // مخزون الموديلات: وثيقة لكل (موديل، لون، مقاس) فيها الكمية المتبقّية.
     // أهل المحل يضبطونها كما يشاؤون. الزبونة تُنقصها فقط، ولا تنزل عن الصفر، وفي
     // الحفظ نفسه الذي ينشئ طلبيتها (lastOrder = وثيقة طلبية جديدة لم تكن موجودة قبله).
     // فأسوأ إساءة ممكنة: طلبيات وهمية تستهلك المخزون، وهذه ممكنة أصلاً.
@@ -69,9 +69,10 @@ service cloud.firestore {
       allow read: if true;
       // صاحب المحل وعمّاله (الإلغاء من التطبيق يُرجع القطع).
       allow write: if request.auth != null && belongsToStore(request.auth.uid, storeId);
-      allow update: if request.resource.data.keys().hasOnly(['lookId','color','remaining','lastOrder'])
+      allow update: if request.resource.data.keys().hasOnly(['lookId','color','size','remaining','lastOrder'])
         && request.resource.data.lookId == resource.data.lookId
         && request.resource.data.color == resource.data.color
+        && request.resource.data.get('size', '') == resource.data.get('size', '')
         && request.resource.data.remaining is int
         && request.resource.data.remaining >= 0
         && request.resource.data.remaining < resource.data.remaining

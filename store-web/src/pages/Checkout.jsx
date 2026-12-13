@@ -4,7 +4,9 @@ import { CheckCircle2, MessageCircle } from 'lucide-react';
 import CustomerFields, { Field } from '../components/CustomerFields';
 import DepositNotice from '../components/DepositNotice';
 import Ornament from '../components/Ornament';
-import { formatPrice } from '../lib/catalog';
+import DeliveryChoice from '../components/DeliveryChoice';
+import { formatPrice, useDeliveryFees } from '../lib/catalog';
+import { chosenDelivery, DELIVERY_LABEL } from '../lib/delivery';
 import { useCart } from '../lib/cart';
 import { EMPTY_CUSTOMER, loadCustomer, saveCustomer, validateCustomer } from '../lib/customer';
 import { createOrder, whatsappLink, whatsappMessage } from '../lib/orders';
@@ -22,6 +24,11 @@ export default function Checkout() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [result, setResult] = useState(null);
+  const fees = useDeliveryFees();
+  const [deliveryType, setDeliveryType] = useState('home');
+  // الاستفسار بلا توصيل محسوب.
+  const delivery = type === 'purchase' ? chosenDelivery(fees, form.wilaya, deliveryType) : null;
+  const total = subtotal + (delivery?.fee || 0);
 
   if (items.length === 0 && stage !== 'success') {
     return <Navigate to="/cart" replace />;
@@ -46,8 +53,8 @@ export default function Checkout() {
     setSubmitting(true);
     setSubmitError('');
     try {
-      const created = await createOrder({ customer: form, items, type });
-      setResult({ ...created, customer: form, items, total: subtotal, type });
+      const created = await createOrder({ customer: form, items, type, delivery });
+      setResult({ ...created, customer: form, items, total, type, delivery });
       clear();
       setStage('success');
     } catch (err) {
@@ -93,11 +100,16 @@ export default function Checkout() {
             <span className="font-semibold text-ink">المجموع</span>
             <span className="font-display text-lg text-gold">{formatPrice(result.total)}</span>
           </div>
+          {result.delivery && (
+            <p className="mt-1 text-xs text-muted">
+              منه التوصيل {DELIVERY_LABEL[result.delivery.type]}: {formatPrice(result.delivery.fee)}
+            </p>
+          )}
         </div>
 
         <p className="mt-6 text-sm leading-relaxed text-muted">
           سنتصل بكِ على الرقم <strong className="text-ink">{result.customer.phone}</strong> لتأكيد
-          الطلبية والاتفاق على العربون وسعر التوصيل.
+          الطلبية والاتفاق على العربون{result.delivery ? '' : ' وسعر التوصيل'}.
         </p>
 
         <div className="mt-8 flex flex-col gap-3 sm:flex-row-reverse sm:justify-center">
@@ -175,6 +187,10 @@ export default function Checkout() {
             </div>
           </fieldset>
 
+          {delivery && (
+            <DeliveryChoice fees={fees} wilaya={form.wilaya} value={deliveryType} onChange={setDeliveryType} />
+          )}
+
           <div className="rounded-sm border border-ink/10 bg-white p-4">
             <div className="flex justify-between text-sm">
               <span className="text-muted">عدد المنتجات</span>
@@ -182,7 +198,7 @@ export default function Checkout() {
             </div>
             <div className="mt-2 flex justify-between">
               <span className="font-semibold text-ink">المجموع</span>
-              <span className="font-display text-xl text-gold">{formatPrice(subtotal)}</span>
+              <span className="font-display text-xl text-gold">{formatPrice(total)}</span>
             </div>
           </div>
 

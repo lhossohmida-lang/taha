@@ -86,9 +86,7 @@ class OrderRepository {
     final touched = <String, int>{}; // productId → الكمية النهائية بعد التعديل
 
     // إلغاء طلبية متجر أُنقص مخزونها: تُرجَع قطعها إلى ألوانها (مرة واحدة).
-    final restore = newStatus == OrderStatus.cancelled
-        ? order.webStockToRestore
-        : const <String, int>{};
+    final restore = newStatus == OrderStatus.cancelled && order.restoresWebStock;
 
     await _firestore.runTransaction((tx) async {
       // ── كل القراءات أولاً (شرط Firestore) ──
@@ -102,14 +100,18 @@ class OrderRepository {
       }
 
       final Map<String, DocumentSnapshot> webStock = {};
-      for (final id in restore.keys) {
-        webStock[id] = await tx.get(_webStock.doc(id));
+      if (restore) {
+        for (final id in order.webStockCandidates) {
+          webStock[id] = await tx.get(_webStock.doc(id));
+        }
       }
 
       // ── ثم الكتابات ──
-      for (final entry in restore.entries) {
+      final back = restore
+          ? order.webStockReturns((id) => webStock[id]?.exists ?? false)
+          : const <String, int>{};
+      for (final entry in back.entries) {
         final snap = webStock[entry.key]!;
-        if (!snap.exists) continue; // لون بلا عدّ أو حُذف: لا شيء يُرجَع
         final left = ((snap.data() as Map<String, dynamic>)['remaining'] as num?)?.toInt() ?? 0;
         tx.update(snap.reference, {'remaining': left + entry.value});
       }
@@ -160,7 +162,7 @@ class OrderRepository {
       tx.update(orderRef, {
         'status': newStatus,
         'updatedAt': FieldValue.serverTimestamp(),
-        if (restore.isNotEmpty) 'stockRestored': true,
+        if (restore) 'stockRestored': true,
         'statusHistory': FieldValue.arrayUnion([
           {
             'status': newStatus,

@@ -35,16 +35,25 @@ void main() {
     expect(webStockId('new1', 'فار ميليتار'), 'new1__%D9%81%D8%A7%D8%B1%20%D9%85%D9%8A%D9%84%D9%8A%D8%AA%D8%A7%D8%B1');
   });
 
-  test('الإلغاء يُرجع قطع كل لون مجموعة عبر المقاسات', () {
-    final back = order().webStockToRestore;
-    expect(back[webStockId('new1', 'أسود')], 3);
+  test('معرّف المقاس يطابق الموقع', () {
+    expect(webStockId('new1', 'أسود', '38'), 'new1__%D8%A3%D8%B3%D9%88%D8%AF__38');
+  });
+
+  test('الإرجاع لوثيقة المقاس إن وُجدت، وإلا لوثيقة اللون', () {
+    final have = {webStockId('new1', 'أسود', '38'), webStockId('new1', 'أسود'), webStockId('new1', 'رمادي')};
+    final back = order().webStockReturns(have.contains);
+    expect(back[webStockId('new1', 'أسود', '38')], 2);
+    expect(back[webStockId('new1', 'أسود')], 1); // مقاس 40 بلا وثيقة خاصة
     expect(back[webStockId('new1', 'رمادي')], 1);
-    expect(back.length, 2);
+    expect(back.length, 3);
+    expect(order().webStockCandidates.length, 5);
   });
 
   test('لا إرجاع لاستفسار، ولما لم يُنقص، ولما أُرجع من قبل', () {
-    expect(order(type: 'inquiry').webStockToRestore, isEmpty);
-    expect(order(deducted: false).webStockToRestore, isEmpty);
-    expect(order(restored: true).webStockToRestore, isEmpty);
+    for (final o in [order(type: 'inquiry'), order(deducted: false), order(restored: true)]) {
+      expect(o.restoresWebStock, isFalse);
+      expect(o.webStockCandidates, isEmpty);
+      expect(o.webStockReturns((_) => true), isEmpty);
+    }
   });
 }

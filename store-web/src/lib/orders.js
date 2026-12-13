@@ -13,7 +13,8 @@ import {
 } from 'firebase/firestore';
 import { db, STORE_ID } from '../firebase';
 import { stockRef } from './catalog';
-import { stockNeeds } from './variants';
+import { DELIVERY_LABEL } from './delivery';
+import { stockCandidates, stockNeeds } from './variants';
 
 /**
  * يولّد رقم طلبية تسلسلياً عبر عدّاد داخل transaction.
@@ -49,34 +50,38 @@ async function nextOrderNumber() {
   }
 }
 
-/** رسالة نفاد لون: بما بقي منه إن بقي شيء. */
+/** رسالة نفاد: بما بقي إن بقي شيء. */
 function shortage(need, left) {
-  const of = need.color ? `«${need.color}» من «${need.name}»` : `«${need.name}»`;
+  const what = [need.color && `«${need.color}»`, need.size && `مقاس ${need.size}`].filter(Boolean).join(' ');
+  const of = what ? `${what} من «${need.name}»` : `«${need.name}»`;
   return left <= 0
-    ? `نفد ${of}، اختاري لوناً آخر`
+    ? `نفد ${of}، اختاري غيره`
     : `لم يبقَ من ${of} إلا ${left} ${left === 1 ? 'قطعة' : 'قطع'}، خفّضي الكمية`;
 }
 
 /**
- * يكتب الطلبية ويُنقص مخزون ألوانها معاً. لا وثيقة مخزون = كمية غير محدَّدة، لا عدّ.
+ * يكتب الطلبية ويُنقص مخزون ألوانها ومقاساتها معاً. لا وثيقة مخزون = كمية غير
+ * محدَّدة، لا عدّ.
  * @returns {Promise<boolean>} هل أُنقص شيء من المخزون.
  */
 async function createWithStock(orderRef, payload, items) {
-  const needs = stockNeeds(items).filter((n) => n.qty > 0);
+  const ids = stockCandidates(items);
   return runTransaction(db, async (tx) => {
-    const snaps = await Promise.all(needs.map((n) => tx.get(doc(stockRef(), n.id))));
-    const counted = [];
-    needs.forEach((need, i) => {
-      if (!snaps[i].exists()) return;
-      const left = Number(snaps[i].data().remaining);
-      if (!Number.isFinite(left) || left < need.qty) throw new Error(shortage(need, left));
-      counted.push({ need, left });
+    const snaps = await Promise.all(ids.map((id) => tx.get(doc(stockRef(), id))));
+    const left = new Map();
+    ids.forEach((id, i) => {
+      if (snaps[i].exists()) left.set(id, Number(snaps[i].data().remaining));
     });
-    counted.forEach(({ need, left }) => {
-      tx.update(doc(stockRef(), need.id), { remaining: left - need.qty, lastOrder: orderRef.id });
+    const needs = stockNeeds(items, (id) => left.has(id));
+    needs.forEach((need) => {
+      const have = left.get(need.id);
+      if (!Number.isFinite(have) || have < need.qty) throw new Error(shortage(need, have));
     });
-    tx.set(orderRef, counted.length ? { ...payload, stockDeducted: true } : payload);
-    return counted.length > 0;
+    needs.forEach((need) => {
+      tx.update(doc(stockRef(), need.id), { remaining: left.get(need.id) - need.qty, lastOrder: orderRef.id });
+    });
+    tx.set(orderRef, needs.length ? { ...payload, stockDeducted: true } : payload);
+    return needs.length > 0;
   });
 }
 
@@ -84,12 +89,15 @@ async function createWithStock(orderRef, payload, items) {
  * ينشئ طلبية بحالة pending.
  * @returns {Promise<{id: string, orderNumber: string}>}
  */
-export async function createOrder({ customer, items, type = 'purchase', depositRequired = 0 }) {
+export async function createOrder({ customer, items, type = 'purchase', depositRequired = 0, delivery = null }) {
   if (!STORE_ID) throw new Error('المتجر غير مُعدّ بشكل صحيح');
   if (!items?.length) throw new Error('السلة فارغة');
 
   const orderNumber = await nextOrderNumber();
   const subtotal = items.reduce((sum, i) => sum + Number(i.price) * Number(i.qty), 0);
+
+  // الاستفسار بلا توصيل محسوب.
+  const deliveryFee = type === 'purchase' && delivery ? Number(delivery.fee) || 0 : 0;
 
   const payload = {
     orderNumber,
@@ -100,6 +108,7 @@ export async function createOrder({ customer, items, type = 'purchase', depositR
       wilaya: customer.wilaya,
       address: (customer.address || '').trim(),
       ...(customer.notes?.trim() ? { notes: customer.notes.trim() } : {}),
+      ...(deliveryFee ? { delivery: delivery.type } : {}),
     },
     items: items.map((i) => ({
       productId: i.productId,
@@ -111,7 +120,8 @@ export async function createOrder({ customer, items, type = 'purchase', depositR
       image: i.image || '',
     })),
     subtotal,
-    total: subtotal,
+    ...(deliveryFee ? { deliveryFee } : {}),
+    total: subtotal + deliveryFee,
     deposit: { required: Number(depositRequired) || 0, status: 'unpaid' },
     status: 'pending',
     statusHistory: [{ status: 'pending', at: new Date().toISOString(), by: 'المتجر الإلكتروني' }],
@@ -133,7 +143,7 @@ export async function createOrder({ customer, items, type = 'purchase', depositR
 }
 
 /** رسالة واتساب جاهزة تحوي رقم الطلبية. */
-export function whatsappMessage({ orderNumber, customer, items, total, type }) {
+export function whatsappMessage({ orderNumber, customer, items, total, type, delivery }) {
   const lines = [
     `السلام عليكم، طلبيتي رقم ${orderNumber}`,
     `الاسم: ${customer.fullName}`,
@@ -145,6 +155,9 @@ export function whatsappMessage({ orderNumber, customer, items, total, type }) {
         `• ${i.name}${i.size ? ` — مقاس ${i.size}` : ''}${i.color ? ` — ${i.color}` : ''} × ${i.qty}`,
     ),
     '',
+    ...(type !== 'inquiry' && delivery
+      ? [`التوصيل ${DELIVERY_LABEL[delivery.type]}: ${delivery.fee} د.ج`]
+      : []),
     `المجموع: ${total} د.ج`,
   ];
   return lines.join('\n');
