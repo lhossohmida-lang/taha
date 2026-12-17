@@ -42,6 +42,9 @@ import '../../../reports/presentation/screens/product_history_screen.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../settings/data/print_design_repository.dart';
+import '../../../lottery/data/lottery_repository.dart';
+import '../../../lottery/domain/lottery_math.dart';
+import '../../../lottery/presentation/widgets/lottery_widgets.dart';
 
 class SalesScreen extends ConsumerStatefulWidget {
   const SalesScreen({super.key});
@@ -363,6 +366,21 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     final subtotal = ref.read(cartProvider.notifier).totalAmount;
     final manualDiscount = ref.read(globalDiscountProvider);
 
+    // وضع القرعة: كل مشتريات، أياً كان نوعها، تُسجَّل باسم زبون. الكريدي
+    // والفارسمون يسألان عن الاسم أصلاً فنأخذه منهما؛ والبيع النقدي السريع
+    // (الذي لا يسأل) تظهر له بطاقة القرعة. خارج هذا الوضع لا شيء يتغيّر.
+    final lottery = ref.read(lotteryProvider).value ?? LotterySession.idle;
+    String lotteryName = '';
+    if (lottery.active && !askCustomer) {
+      final choice = await showLotteryNameCard(
+        context,
+        method: paymentMethod,
+        suggestions: groupTickets(lottery.entries).map((r) => r.name).toList(),
+      );
+      if (choice == null || !mounted) return;
+      lotteryName = choice.name;
+    }
+
     // Enter السريع يبيع نقداً بلا اسم زبون وبلا طباعة.
     CustomerSelection? selection;
     if (askCustomer) {
@@ -397,6 +415,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
         suggestionsLabel: label,
       );
       if (selection == null || !mounted) return;
+      if (lottery.active) lotteryName = selection.name;
     } else {
       selection = const CustomerSelection(name: '', isVip: false);
     }
@@ -426,10 +445,21 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
 
     switch (paymentMethod) {
       case 'كريدي':
-        await _processCreditSale(total, cart, discount, selection);
+        await _processCreditSale(
+          total,
+          cart,
+          discount,
+          selection,
+          lotteryName: lotteryName,
+        );
         break;
       case 'فارسمون':
-        await _processReservationSale(total, cart, selection);
+        await _processReservationSale(
+          total,
+          cart,
+          selection,
+          lotteryName: lotteryName,
+        );
         break;
       default:
         await _processCashSale(
@@ -439,6 +469,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
           discount,
           selection,
           print: print,
+          lotteryName: lotteryName,
         );
     }
   }
@@ -783,6 +814,17 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     }
   }
 
+  /// يسجّل مشاركة في القرعة لمشتريات تمّت فعلاً (يُستدعى بعد نجاحها فقط).
+  /// [name] فارغ = لا مشاركة.
+  void _enterLottery(String name, String method, double total) {
+    if (name.trim().isEmpty) return;
+    unawaited(
+      ref
+          .read(lotteryRepositoryProvider)
+          .addEntry(name: name, method: method, total: total),
+    );
+  }
+
   Future<void> _processCashSale(
     String paymentMethod,
     double total,
@@ -790,6 +832,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     double discount,
     CustomerSelection selection, {
     bool print = true,
+    String lotteryName = '',
   }) async {
     setState(() => _isProcessing = true);
     try {
@@ -825,6 +868,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
       }
 
       _finishSale(print ? 'تمت عملية البيع بنجاح' : 'تمت البيعة بلا طباعة');
+      _enterLottery(lotteryName, paymentMethod, total);
       if (print) unawaited(_printReceiptSafely(sale));
     } catch (e) {
       if (mounted) {
@@ -901,6 +945,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
             ),
           ),
           actions: [
+            const LotteryButton(),
             IconButton(
               icon: const Icon(
                 Icons.assignment_return_outlined,
@@ -977,6 +1022,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                       ? SingleChildScrollView(
                           child: Column(
                             children: [
+                              const LotteryBanner(),
                               SizedBox(
                                 height: 340,
                                 child: _buildProductsArea(context),
@@ -993,14 +1039,25 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                             ],
                           ),
                         )
-                      : Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                      : Column(
                           children: [
-                            Expanded(child: _buildProductsArea(context)),
-                            const SizedBox(width: 16),
-                            SizedBox(
-                              width: 360,
-                              child: _buildCartArea(context, cart, subtotal),
+                            const LotteryBanner(),
+                            Expanded(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(child: _buildProductsArea(context)),
+                                  const SizedBox(width: 16),
+                                  SizedBox(
+                                    width: 360,
+                                    child: _buildCartArea(
+                                      context,
+                                      cart,
+                                      subtotal,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ],
                         ),
@@ -1649,8 +1706,9 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     double total,
     List<SaleItem> cart,
     double discount,
-    CustomerSelection selection,
-  ) async {
+    CustomerSelection selection, {
+    String lotteryName = '',
+  }) async {
     final amountPaid = await showDialog<double>(
       context: context,
       builder: (context) =>
@@ -1753,6 +1811,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
       }
 
       _finishSale('تم البيع (كريدي) بنجاح');
+      _enterLottery(lotteryName, 'كريدي', total);
       unawaited(
         _printReceiptSafely(
           sale,
@@ -1782,8 +1841,9 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
   Future<void> _processReservationSale(
     double total,
     List<SaleItem> cart,
-    CustomerSelection selection,
-  ) async {
+    CustomerSelection selection, {
+    String lotteryName = '',
+  }) async {
     final depositAmount = await showDialog<double>(
       context: context,
       builder: (context) =>
@@ -1828,6 +1888,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
       );
 
       _finishSale('تم حجز الفارسمون بنجاح');
+      _enterLottery(lotteryName, 'فارسمون', total);
       unawaited(
         _printReceiptSafely(
           voucher,
