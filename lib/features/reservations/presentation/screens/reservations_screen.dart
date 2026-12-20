@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import '../../../sms/data/sms_events.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/reservation_provider.dart';
@@ -192,6 +195,13 @@ class _ReservationsScreenState extends ConsumerState<ReservationsScreen> {
             onPressed: () async {
               try {
                 await ref.read(reservationRepositoryProvider).completeReservation(res);
+                unawaited(ref.read(smsEventsProvider).reservationCompleted(
+                      reservationId: res.id,
+                      name: res.customerName,
+                      phone: res.phoneNumber,
+                      customerId: res.customerId,
+                      total: res.totalAmount,
+                    ));
                 if (context.mounted) {
                   Navigator.pop(context);
                   ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إكمال التسليم بنجاح')));

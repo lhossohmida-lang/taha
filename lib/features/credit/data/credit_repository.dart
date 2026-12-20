@@ -57,8 +57,11 @@ class CreditRepository {
     batch.set(paymentRef, payment.toMap());
 
     // 3. Update the account's paid amount
-    batch.update(accountRef,
-        {'paidAmount': FieldValue.increment(payment.amountPaid)});
+    batch.update(accountRef, {
+      'paidAmount': FieldValue.increment(payment.amountPaid),
+      // تذكيرات الدين المتأخّر تبدأ العدّ من آخر دفعة.
+      'lastPaymentAt': payment.timestamp.toIso8601String(),
+    });
 
     // 4. Add to cashbox since it's a payment received
     final cashTxRef = _cashbox.doc(const Uuid().v4());
@@ -72,6 +75,11 @@ class CreditRepository {
     });
 
     await batch.commit();
+  }
+
+  /// رقم هاتف صاحب الحساب (لرسائل الدين).
+  Future<void> updatePhone(String accountId, String phone) async {
+    await _creditAccounts.doc(accountId).update({'phoneNumber': phone.trim()});
   }
 
   Future<void> deleteAccount(String accountId) async {

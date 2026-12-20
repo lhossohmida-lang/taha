@@ -24,6 +24,10 @@ import 'shared/services/update_controller.dart';
 import 'shared/services/update_service.dart';
 import 'shared/widgets/update_card.dart';
 import 'features/settings/data/print_design_repository.dart';
+import 'features/customers/presentation/providers/customer_provider.dart';
+import 'features/sms/data/sms_repository.dart';
+import 'features/sms/data/sms_sender.dart';
+import 'features/sms/domain/sms_models.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -123,6 +127,16 @@ class _TahaBoutiqueAppState extends ConsumerState<TahaBoutiqueApp> {
       ref.listen(employeesListProvider, (_, _) {});
       // وتصميم الوصل والتيكت جاهز قبل أول طباعة.
       ref.listen(printDesignProvider, (_, _) {});
+      // أرقام الزبائن جاهزة لرسائل الدفعات والعربون.
+      ref.listen(customersProvider, (_, _) {});
+      // الرسائل التلقائية: هذا الهاتف يرسل إن كان هو المختار في الإعدادات.
+      ref.listen<AsyncValue<SmsSettings>>(smsSettingsProvider, (_, next) {
+        final s = next.value;
+        if (s != null) unawaited(ref.read(smsSenderProvider).sync(s));
+      });
+      // sync لا يعيد التشغيل إن كان شغّالاً، فاستدعاؤه مع كل رسم آمن.
+      final sms = ref.read(smsSettingsProvider).value;
+      if (sms != null) unawaited(ref.read(smsSenderProvider).sync(sms));
     }
 
     // قفل التطبيق يسبق كل شيء — قبل الموجّه وقبل أي بيانات.

@@ -22,6 +22,8 @@ import 'package:taha_boutique/features/sales/data/sales_repository.dart';
 import 'package:taha_boutique/features/sales/domain/models/sale_model.dart';
 import 'package:taha_boutique/features/sales/presentation/providers/cart_provider.dart';
 import 'package:taha_boutique/features/sales/presentation/screens/sales_screen.dart';
+import 'package:taha_boutique/features/sms/data/sms_repository.dart';
+import 'package:taha_boutique/features/sms/domain/sms_models.dart';
 
 /// محلّ وهمي في الذاكرة: يسجّل ما يُكتب ويحاكي وثيقة القرعة.
 class FakeSales implements SalesRepository {
@@ -80,14 +82,19 @@ class FakeLottery implements LotteryRepository {
   }
 
   @override
-  Future<void> start() async =>
-      _emit(const LotterySession(active: true, entries: []));
+  Future<void> setActive(bool active) async =>
+      _emit(LotterySession(active: active, entries: session.entries));
+
+  @override
+  Future<void> reset() async =>
+      _emit(LotterySession(active: session.active));
 
   @override
   Future<void> addEntry({
     required String name,
     required String method,
     required double total,
+    String phone = '',
   }) async {
     if (name.trim().isEmpty) return;
     _emit(LotterySession(
@@ -100,13 +107,16 @@ class FakeLottery implements LotteryRepository {
           method: method,
           total: total,
           at: DateTime(2026, 12, 17),
+          phone: phone,
         ),
       ],
     ));
   }
 
   @override
-  Future<LotteryDraw> draw({random}) async => throw UnimplementedError();
+  Future<LotteryDraw> drawWinners(int count,
+          {bool excludePrevious = true, random}) async =>
+      throw UnimplementedError();
 }
 
 class Rig {
@@ -173,6 +183,8 @@ Future<ProviderContainer> openSales(
         creditRepositoryProvider.overrideWithValue(rig.credit),
         customerRepositoryProvider.overrideWithValue(FakeCustomers()),
         lotteryRepositoryProvider.overrideWithValue(rig.lottery),
+        // نظام الرسائل مطفأ: لا يُكتب شيء.
+        smsSettingsProvider.overrideWith((ref) => Stream.value(const SmsSettings())),
       ],
       child: const MaterialApp(home: SalesScreen()),
     ),
@@ -267,16 +279,23 @@ void main() {
     expect(rig.lottery.session.entries, isEmpty);
   });
 
-  testWidgets('مشتريات بالكريدي في وضع القرعة: الاسم يُؤخذ من بطاقة الزبون', (tester) async {
+  testWidgets('مشتريات بالكريدي في وضع القرعة: بطاقة القرعة تأتي بالاسم مكتوباً', (tester) async {
     final rig = Rig(true);
     final cart = await openSales(tester, rig);
 
     await tester.tap(find.text('كريدي'));
     await tester.pumpAndSettle();
-    // بطاقة الزبون المعتادة للكريدي (لا بطاقة قرعة ثانية).
+    // بطاقة الزبون المعتادة للكريدي أولاً.
     expect(find.byKey(const Key('lottery-name-field')), findsNothing);
     await tester.enterText(find.widgetWithText(TextField, 'اكتب اسم الزبون'), 'ليلى');
     await tester.tap(find.text('تأكيد'));
+    await tester.pumpAndSettle();
+
+    // ثم بطاقة القرعة والاسم فيها، ويُضاف الرقم.
+    final nameField = tester.widget<TextField>(find.byKey(const Key('lottery-name-field')));
+    expect(nameField.controller!.text, 'ليلى');
+    await tester.enterText(find.byKey(const Key('lottery-phone-field')), '0661223344');
+    await tester.tap(find.byKey(const Key('lottery-submit')));
     await tester.pumpAndSettle();
 
     // بلا دفعة أولى: الدفعة الأولى تكتب في الصندوق عبر Firestore مباشرة
@@ -290,6 +309,9 @@ void main() {
     final entries = rig.lottery.session.entries;
     expect(entries.map((e) => e.name), ['ليلى']);
     expect(entries.single.method, 'كريدي');
+    expect(entries.single.phone, '0661223344');
+    // الرقم يُحفظ أيضاً في حساب الكريدي الجديد (لرسائل الدين).
+    expect(rig.credit.accounts.single.phoneNumber, '0661223344');
   });
 
   testWidgets('إلغاء مبلغ الكريدي لا يسجّل مشاركة', (tester) async {
@@ -300,6 +322,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'اكتب اسم الزبون'), 'ليلى');
     await tester.tap(find.text('تأكيد'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('lottery-submit')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('إلغاء'));
     await tester.pumpAndSettle();

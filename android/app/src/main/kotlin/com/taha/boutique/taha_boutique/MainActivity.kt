@@ -23,6 +23,9 @@ class MainActivity : FlutterActivity() {
 
     private val channel = "taha.boutique/code_scanner"
 
+    /// الرسائل التلقائية (انظر SmsChannel).
+    private val sms by lazy { SmsChannel(this) }
+
     private val scannerOptions: GmsBarcodeScannerOptions by lazy {
         GmsBarcodeScannerOptions.Builder()
             .setBarcodeFormats(
@@ -59,6 +62,19 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        // إرسال الرسائل التلقائية من شريحة هذا الهاتف.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SmsChannel.NAME)
+            .setMethodCallHandler(sms)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        sms.onRequestPermissionsResult(requestCode)
     }
 
     private fun requestModuleInBackground() {

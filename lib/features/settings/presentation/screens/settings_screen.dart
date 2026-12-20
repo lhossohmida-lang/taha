@@ -17,6 +17,7 @@ import '../../../../shared/widgets/device_mode_dialogs.dart';
 import '../../../../shared/widgets/update_card.dart';
 import '../widgets/printer_probe_card.dart';
 import 'print_designer_screen.dart';
+import '../../../sms/presentation/sms_settings_screen.dart';
 import '../../domain/models/print_settings.dart';
 import '../../data/print_design_repository.dart';
 
@@ -202,6 +203,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         _VipSection(),
         const SizedBox(height: 12),
         const WorkHoursSection(),
+        const SizedBox(height: 12),
+        Card(
+          child: ListTile(
+            key: const Key('settings-sms'),
+            leading: const Icon(Icons.sms_outlined, color: Color(0xFFB8860B)),
+            title: const Text('الرسائل التلقائية (SMS)'),
+            subtitle: const Text(
+                'رسائل للفائزين في القرعة، للديون والدفعات والعربون — من شريحة هاتف تختاره.'),
+            trailing: const Icon(Icons.chevron_left),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => const SmsSettingsScreen())),
+          ),
+        ),
         const SizedBox(height: 12),
         Card(
           child: ListTile(

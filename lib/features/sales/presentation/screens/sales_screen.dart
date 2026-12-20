@@ -45,6 +45,7 @@ import '../../../settings/data/print_design_repository.dart';
 import '../../../lottery/data/lottery_repository.dart';
 import '../../../lottery/domain/lottery_math.dart';
 import '../../../lottery/presentation/widgets/lottery_widgets.dart';
+import '../../../sms/data/sms_events.dart';
 
 class SalesScreen extends ConsumerStatefulWidget {
   const SalesScreen({super.key});
@@ -366,20 +367,11 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     final subtotal = ref.read(cartProvider.notifier).totalAmount;
     final manualDiscount = ref.read(globalDiscountProvider);
 
-    // وضع القرعة: كل مشتريات، أياً كان نوعها، تُسجَّل باسم زبون. الكريدي
-    // والفارسمون يسألان عن الاسم أصلاً فنأخذه منهما؛ والبيع النقدي السريع
-    // (الذي لا يسأل) تظهر له بطاقة القرعة. خارج هذا الوضع لا شيء يتغيّر.
+    // وضع القرعة: كل مشتريات، أياً كان نوعها، تظهر لها بطاقة القرعة (اسم
+    // الزبون ورقمه اختيارياً). الكريدي والفارسمون يسألان عن الاسم أولاً،
+    // فتأتي البطاقة بعدهما والاسم مكتوب فيها. خارج هذا الوضع لا شيء يتغيّر.
     final lottery = ref.read(lotteryProvider).value ?? LotterySession.idle;
-    String lotteryName = '';
-    if (lottery.active && !askCustomer) {
-      final choice = await showLotteryNameCard(
-        context,
-        method: paymentMethod,
-        suggestions: groupTickets(lottery.entries).map((r) => r.name).toList(),
-      );
-      if (choice == null || !mounted) return;
-      lotteryName = choice.name;
-    }
+    var lotteryChoice = const LotteryNameChoice('');
 
     // Enter السريع يبيع نقداً بلا اسم زبون وبلا طباعة.
     CustomerSelection? selection;
@@ -415,9 +407,20 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
         suggestionsLabel: label,
       );
       if (selection == null || !mounted) return;
-      if (lottery.active) lotteryName = selection.name;
     } else {
       selection = const CustomerSelection(name: '', isVip: false);
+    }
+
+    if (lottery.active) {
+      final choice = await showLotteryNameCard(
+        context,
+        method: paymentMethod,
+        participants: groupTickets(lottery.entries),
+        initialName: selection.name,
+        initialPhone: selection.existing?.phoneNumber ?? '',
+      );
+      if (choice == null || !mounted) return;
+      lotteryChoice = choice;
     }
 
     // تخفيض VIP يُضاف فوق أي تخفيض يدوي.
@@ -450,7 +453,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
           cart,
           discount,
           selection,
-          lotteryName: lotteryName,
+          lottery: lotteryChoice,
         );
         break;
       case 'فارسمون':
@@ -458,7 +461,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
           total,
           cart,
           selection,
-          lotteryName: lotteryName,
+          lottery: lotteryChoice,
         );
         break;
       default:
@@ -469,7 +472,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
           discount,
           selection,
           print: print,
-          lotteryName: lotteryName,
+          lottery: lotteryChoice,
         );
     }
   }
@@ -814,14 +817,25 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     }
   }
 
+  /// أول رقم غير فارغ من القائمة.
+  static String _firstPhone(List<String?> phones) {
+    for (final p in phones) {
+      if (p != null && p.trim().isNotEmpty) return p.trim();
+    }
+    return '';
+  }
+
   /// يسجّل مشاركة في القرعة لمشتريات تمّت فعلاً (يُستدعى بعد نجاحها فقط).
-  /// [name] فارغ = لا مشاركة.
-  void _enterLottery(String name, String method, double total) {
-    if (name.trim().isEmpty) return;
+  /// اسم فارغ = لا مشاركة.
+  void _enterLottery(LotteryNameChoice choice, String method, double total) {
+    if (!choice.joins) return;
     unawaited(
-      ref
-          .read(lotteryRepositoryProvider)
-          .addEntry(name: name, method: method, total: total),
+      ref.read(lotteryRepositoryProvider).addEntry(
+            name: choice.name,
+            phone: choice.phone,
+            method: method,
+            total: total,
+          ),
     );
   }
 
@@ -832,7 +846,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     double discount,
     CustomerSelection selection, {
     bool print = true,
-    String lotteryName = '',
+    LotteryNameChoice lottery = const LotteryNameChoice(''),
   }) async {
     setState(() => _isProcessing = true);
     try {
@@ -868,7 +882,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
       }
 
       _finishSale(print ? 'تمت عملية البيع بنجاح' : 'تمت البيعة بلا طباعة');
-      _enterLottery(lotteryName, paymentMethod, total);
+      _enterLottery(lottery, paymentMethod, total);
       if (print) unawaited(_printReceiptSafely(sale));
     } catch (e) {
       if (mounted) {
@@ -1707,7 +1721,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     List<SaleItem> cart,
     double discount,
     CustomerSelection selection, {
-    String lotteryName = '',
+    LotteryNameChoice lottery = const LotteryNameChoice(''),
   }) async {
     final amountPaid = await showDialog<double>(
       context: context,
@@ -1738,7 +1752,8 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
         final account = CreditAccount(
           id: finalAccountId,
           customerName: selection.name.trim(),
-          phoneNumber: '',
+          // رقم الزبون (من خانة الزبائن أو بطاقة القرعة) لرسائل الدين.
+          phoneNumber: _firstPhone([customer?.phoneNumber, lottery.phone]),
           totalDebt: total,
           paidAmount: amountPaid,
           createdAt: DateTime.now(),
@@ -1757,6 +1772,12 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
             .update({
               'totalDebt': FieldValue.increment(total),
               'paidAmount': FieldValue.increment(amountPaid),
+              // حساب قديم بلا رقم: نكمله برقم الزبون إن عُرف الآن.
+              if (existingAccount.phoneNumber.trim().isEmpty &&
+                  _firstPhone([customer?.phoneNumber, lottery.phone])
+                      .isNotEmpty)
+                'phoneNumber':
+                    _firstPhone([customer?.phoneNumber, lottery.phone]),
             });
       }
 
@@ -1811,7 +1832,22 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
       }
 
       _finishSale('تم البيع (كريدي) بنجاح');
-      _enterLottery(lotteryName, 'كريدي', total);
+      _enterLottery(lottery, 'كريدي', total);
+      final debtBefore = existingAccount?.remainingAmount ?? 0;
+      unawaited(
+        ref.read(smsEventsProvider).creditSale(
+              saleId: sale.id,
+              name: selection.name.trim(),
+              phone: _firstPhone([
+                existingAccount?.phoneNumber,
+                customer?.phoneNumber,
+                lottery.phone,
+              ]),
+              customerId: customer?.id ?? '',
+              amount: total - amountPaid,
+              remainingAfter: debtBefore + total - amountPaid,
+            ),
+      );
       unawaited(
         _printReceiptSafely(
           sale,
@@ -1842,7 +1878,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     double total,
     List<SaleItem> cart,
     CustomerSelection selection, {
-    String lotteryName = '',
+    LotteryNameChoice lottery = const LotteryNameChoice(''),
   }) async {
     final depositAmount = await showDialog<double>(
       context: context,
@@ -1858,7 +1894,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
       final res = Reservation(
         id: const Uuid().v4(),
         customerName: customer?.name ?? selection.name.trim(),
-        phoneNumber: '',
+        phoneNumber: _firstPhone([customer?.phoneNumber, lottery.phone]),
         items: cart,
         depositAmount: depositAmount,
         totalAmount: total,
@@ -1888,7 +1924,17 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
       );
 
       _finishSale('تم حجز الفارسمون بنجاح');
-      _enterLottery(lotteryName, 'فارسمون', total);
+      _enterLottery(lottery, 'فارسمون', total);
+      unawaited(
+        ref.read(smsEventsProvider).deposit(
+              reservationId: res.id,
+              name: res.customerName,
+              phone: res.phoneNumber,
+              customerId: res.customerId,
+              deposit: depositAmount,
+              total: total,
+            ),
+      );
       unawaited(
         _printReceiptSafely(
           voucher,

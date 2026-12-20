@@ -9,6 +9,9 @@ class CreditAccount {
   final DateTime createdAt;
   final String notes;
 
+  /// تاريخ آخر دفعة (يُحفظ منذ نظام الرسائل؛ الحسابات القديمة بلا قيمة).
+  final DateTime? lastPaymentAt;
+
   double get remainingAmount => totalDebt - paidAmount;
 
   CreditAccount({
@@ -19,6 +22,7 @@ class CreditAccount {
     required this.paidAmount,
     required this.createdAt,
     this.notes = '',
+    this.lastPaymentAt,
   });
 
   Map<String, dynamic> toMap() {
@@ -29,6 +33,7 @@ class CreditAccount {
       'paidAmount': paidAmount,
       'createdAt': createdAt.toIso8601String(),
       'notes': notes,
+      if (lastPaymentAt != null) 'lastPaymentAt': lastPaymentAt!.toIso8601String(),
     };
   }
 
@@ -42,6 +47,7 @@ class CreditAccount {
       paidAmount: (map['paidAmount'] ?? 0.0).toDouble(),
       createdAt: map['createdAt'] != null ? DateTime.parse(map['createdAt']) : DateTime.now(),
       notes: map['notes'] ?? '',
+      lastPaymentAt: DateTime.tryParse('${map['lastPaymentAt'] ?? ''}'),
     );
   }
 }

@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import '../../../sms/data/sms_events.dart';
+import '../../../sms/domain/sms_logic.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -171,6 +175,14 @@ class _CreditAccountsScreenState extends ConsumerState<CreditAccountsScreen> {
                   automaticallyImplyLeading: false,
                   actions: [
                     IconButton(
+                      key: const Key('credit-edit-phone'),
+                      icon: const Icon(Icons.phone_outlined),
+                      tooltip: account.phoneNumber.isEmpty
+                          ? 'إضافة رقم الهاتف'
+                          : 'رقم الهاتف: ${account.phoneNumber}',
+                      onPressed: () => _editPhone(context, ref, account),
+                    ),
+                    IconButton(
                       icon: const Icon(Icons.delete_outline, color: Colors.red),
                       tooltip: 'حذف الحساب',
                       onPressed: () async {
@@ -242,6 +254,59 @@ class _CreditAccountsScreenState extends ConsumerState<CreditAccountsScreen> {
     );
   }
 
+  /// رقم الهاتف لرسائل الدين (التذكير، الدفعات).
+  Future<void> _editPhone(
+      BuildContext context, WidgetRef ref, CreditAccount account) async {
+    final controller = TextEditingController(text: account.phoneNumber);
+    String? error;
+    final phone = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: Text('رقم هاتف ${account.customerName}'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            keyboardType: TextInputType.phone,
+            textDirection: TextDirection.ltr,
+            decoration: InputDecoration(
+              labelText: 'رقم الهاتف',
+              hintText: '0550123456',
+              errorText: error,
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('إلغاء')),
+            ElevatedButton(
+              onPressed: () {
+                final raw = controller.text.trim();
+                if (raw.isEmpty) return Navigator.pop(ctx, '');
+                final p = normalizePhone(raw);
+                if (p == null) {
+                  setState(() => error = 'رقم غير صحيح (مثال: 0550123456)');
+                  return;
+                }
+                Navigator.pop(ctx, p);
+              },
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (phone == null) return;
+    await ref.read(creditRepositoryProvider).updatePhone(account.id, phone);
+    if (context.mounted) {
+      final messenger = ScaffoldMessenger.of(context);
+      Navigator.pop(context);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('تم حفظ رقم الهاتف')),
+      );
+    }
+  }
+
   void _showAddPaymentDialog(BuildContext context, WidgetRef ref, CreditAccount account) {
     final amountController = TextEditingController();
     
@@ -269,6 +334,14 @@ class _CreditAccountsScreenState extends ConsumerState<CreditAccountsScreen> {
                   note: 'دفعة نقدية',
                 );
                 await ref.read(creditRepositoryProvider).addPayment(payment);
+                // رسالة للزبون (إن كان نظام الرسائل مشغّلاً وله رقم).
+                unawaited(ref.read(smsEventsProvider).debtPayment(
+                      paymentId: payment.id,
+                      name: account.customerName,
+                      phone: account.phoneNumber,
+                      amount: amount,
+                      remainingAfter: account.remainingAmount - amount,
+                    ));
                 if (context.mounted) {
                   Navigator.pop(context); // close dialog
                   Navigator.pop(context); // close bottom sheet
