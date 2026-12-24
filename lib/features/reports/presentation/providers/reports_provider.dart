@@ -6,7 +6,13 @@ import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../cashbox/presentation/providers/cashbox_provider.dart';
 import '../../../credit/presentation/providers/credit_provider.dart';
 import '../../../inventory/presentation/providers/inventory_provider.dart';
+import '../../../reservations/domain/models/reservation_model.dart';
+import '../../../reservations/domain/reservation_math.dart';
+import '../../../reservations/presentation/providers/reservation_provider.dart';
+import '../../../sales/data/held_cart_repository.dart';
 import '../../domain/report_math.dart';
+
+export '../../domain/report_math.dart' show kRefundType;
 
 // Date range state using Notifier (Riverpod 3.x compatible)
 class DateRangeNotifier extends Notifier<DateTime> {
@@ -97,7 +103,7 @@ final filteredProfitProvider =
 final filteredSoldCapitalProvider =
     Provider<double>((ref) => ref.watch(reportTotalsProvider).cost);
 
-/// دفعات الكريدي المقبوضة في الفترة، لعرضها في السجل.
+/// دفعات الكريدي والفارسمون المقبوضة في الفترة، لعرضها في السجل.
 final filteredCollectionsProvider =
     StreamProvider<List<CashTransaction>>((ref) {
   final storeId = ref.watch(storeIdProvider);
@@ -114,7 +120,8 @@ final filteredCollectionsProvider =
       .snapshots()
       .map((snapshot) => [
             for (final doc in snapshot.docs)
-              if (isCreditCollection(doc.data()))
+              if (isCreditCollection(doc.data()) ||
+                  isReservationPayment(doc.data()))
                 CashTransaction.fromFirestore(doc),
           ]
             ..removeWhere((tx) =>
@@ -127,14 +134,6 @@ final filteredCollectionsProvider =
 /// أخذ صاحب المحل ربحه. خلطه بالمصاريف كان يُنقص «الفائدة بعد المصاريف»
 /// مرّتين — مرّة كربح مسحوب ومرّة كأنه مصروف.
 const String kProfitWithdrawalType = 'ProfitWithdrawal';
-
-/// نوع الحركة المخصّص لإرجاع منتج إلى الزبونة.
-///
-/// إرجاع المنتج **ليس مصروفاً على المحل**، بل إلغاء لجزء من بيعة: الفاتورة
-/// نفسها تُنقص فتقلّ المبيعات والفائدة تلقائياً، والنقود تخرج من الصندوق.
-/// حسابه ضمن المصاريف كان يُنقص «الفائدة بعد المصاريف» مرّتين — مرّة لأن
-/// الفاتورة نقصت ومرّة لأنه عُدّ مصروفاً.
-const String kRefundType = 'Refund';
 
 /// كل المصاريف والسحوبات من صندوق النقود داخل الفترة.
 ///
@@ -378,6 +377,36 @@ final onlineStockRetailValueProvider = Provider<double>((ref) {
       0.0, (sum, p) => sum + (p.sellPrice * p.quantity));
 });
 
+/// حجوزات نشطة خرجت بضاعتها من المخزون.
+final _openReservationsProvider = Provider<List<Reservation>>((ref) => [
+      for (final r in ref.watch(reservationsProvider).value ??
+          const <Reservation>[])
+        if (r.isActive && r.stockTaken) r,
+    ]);
+
+final _heldOutProvider = Provider<List<HeldCart>>((ref) => [
+      for (final h in ref.watch(heldCartsProvider).value ?? const <HeldCart>[])
+        if (h.stockTaken) h,
+    ]);
+
+/// بضاعة خرجت من المخزون ولم تُسلَّم: الفارسمون (بسعر الشراء).
+final reservedStockCapitalProvider = Provider<double>((ref) => ref
+    .watch(_openReservationsProvider)
+    .fold<double>(0, (a, r) => a + reservationCost(r.items)));
+
+/// بضاعة السلال المعلّقة (بسعر الشراء).
+final heldStockCapitalProvider = Provider<double>((ref) => ref
+    .watch(_heldOutProvider)
+    .fold<double>(0, (a, h) => a + reservationCost(h.items)));
+
+/// ما بقي على أصحاب الفارسمون، وثمن بضاعة السلال المعلّقة: مال زكوي وإن
+/// خرجت بضاعته من المخزون (المدفوع منه في الصندوق أصلاً).
+final reservedForZakatProvider = Provider<double>((ref) =>
+    ref
+        .watch(_openReservationsProvider)
+        .fold<double>(0, (a, r) => a + r.remainingAmount) +
+    ref.watch(_heldOutProvider).fold<double>(0, (a, h) => a + h.total));
+
 /// وعاء الزكاة = المخزون العادي + الخاص + الإلكتروني (بسعر البيع)
 ///                + نقود الصندوق + كريديات الزبائن.
 final zakatBaseProvider = Provider<double>((ref) {
@@ -385,7 +414,8 @@ final zakatBaseProvider = Provider<double>((ref) {
       ref.watch(specialStockRetailValueProvider) +
       ref.watch(onlineStockRetailValueProvider) +
       ref.watch(cashboxBalanceProvider) +
-      ref.watch(receivablesProvider);
+      ref.watch(receivablesProvider) +
+      ref.watch(reservedForZakatProvider);
 });
 
 /// رأس المال في المخزون العادي (بسعر الشراء).

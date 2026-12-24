@@ -402,37 +402,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                   itemBuilder: (context, index) {
                     final product = products[index];
                     final imageCount = resolveImages(product).length;
-                    return ListTile(
-                      leading: ProductAvatar(product: product),
-                      title: Row(
-                        children: [
-                          Flexible(
-                            child: Text(product.name, overflow: TextOverflow.ellipsis),
-                          ),
-                          const SizedBox(width: 6),
-                          // شارة حالة العرض في المتجر الإلكتروني
-                          Icon(
-                            product.publishedToStore
-                                ? Icons.storefront
-                                : Icons.visibility_off_outlined,
-                            size: 15,
-                            color: product.publishedToStore
-                                ? const Color(0xFFB8860B)
-                                : Colors.grey,
-                          ),
-                          if (imageCount > 1) ...[
-                            const SizedBox(width: 4),
-                            Text('$imageCount صور',
-                                style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                          ],
-                        ],
-                      ),
-                      subtitle: Text(
-                          'الكمية: ${product.quantity} - السعر: ${product.sellPrice} د.ج'
-                          '${product.category.isNotEmpty ? ' • ${product.category}' : ''}'),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
+                    final actions = <Widget>[
                           if (product.quantity <= product.minQuantity)
                             const Icon(Icons.warning, color: Colors.orange),
                           // تعديل الكمية بأزرار + و − دون فتح شاشة المنتج
@@ -477,9 +447,61 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                             onPressed: () =>
                                 showSpecialStockTransferDialog(context, ref, product),
                           ),
+                    ];
+                    // في الهاتف لا مكان للأزرار بجانب الاسم: كانت تعصر
+                    // الكتابة حرفاً تحت حرف. هنا تنزل في سطر وحدها.
+                    final narrow = MediaQuery.sizeOf(context).width < 700;
+                    final tile = ListTile(
+                      leading: ProductAvatar(product: product),
+                      title: Row(
+                        children: [
+                          Flexible(
+                            child: Text(product.name,
+                                maxLines: 2, overflow: TextOverflow.ellipsis),
+                          ),
+                          const SizedBox(width: 6),
+                          // شارة حالة العرض في المتجر الإلكتروني
+                          Icon(
+                            product.publishedToStore
+                                ? Icons.storefront
+                                : Icons.visibility_off_outlined,
+                            size: 15,
+                            color: product.publishedToStore
+                                ? const Color(0xFFB8860B)
+                                : Colors.grey,
+                          ),
+                          if (imageCount > 1) ...[
+                            const SizedBox(width: 4),
+                            Text('$imageCount صور',
+                                style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                          ],
                         ],
                       ),
+                      subtitle: Text(
+                          'الكمية: ${product.quantity} - السعر: ${product.sellPrice} د.ج'
+                          '${product.category.isNotEmpty ? ' • ${product.category}' : ''}'),
+                      trailing: narrow
+                          ? null
+                          : Row(mainAxisSize: MainAxisSize.min, children: actions),
                       onTap: () => context.push('/inventory/edit', extra: product),
+                    );
+                    if (!narrow) return tile;
+                    return Card(
+                      margin: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 4),
+                      color: Colors.white.withValues(alpha: 0.6),
+                      child: Column(
+                        children: [
+                          tile,
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                              children: actions,
+                            ),
+                          ),
+                        ],
+                      ),
                     );
                   },
                 );

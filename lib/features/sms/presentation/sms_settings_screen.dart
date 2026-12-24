@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
+import '../data/sms_background.dart';
 import '../data/sms_device_identity.dart';
 import '../data/sms_events.dart';
 import '../data/sms_repository.dart';
@@ -240,8 +241,8 @@ class _SenderCard extends ConsumerWidget {
       icon: Icons.phone_android,
       title: 'الهاتف الذي يرسل',
       subtitle:
-          'الرسائل تخرج من شريحة هاتف أندرويد واحد تختاره، ما دام '
-          'التطبيق مفتوحاً فيه (يكفي أن يبقى مفتوحاً على الشاحن).',
+          'الرسائل تخرج من شريحة هاتف أندرويد واحد تختاره. يفتح التطبيق فيه '
+          'مرة، ثم يرسل فوراً حتى والشاشة مطفأة (يظهر إشعار دائم).',
       children: [
         if (devices.isEmpty)
           const Padding(
@@ -354,6 +355,7 @@ class _SenderCard extends ConsumerWidget {
       );
       return;
     }
+    await SmsBackground.allowInBackground();
     if (!context.mounted) return;
     String? existing;
     for (final d in devices) {

@@ -6,9 +6,12 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanner
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import android.content.Context
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugins.GeneratedPluginRegistrant
 
 /// يفتح ماسح الباركود الرسمي من جوجل (Google Code Scanner).
 ///
@@ -45,6 +48,40 @@ class MainActivity : FlutterActivity() {
 
     private val scanner: GmsBarcodeScanner by lazy {
         GmsBarcodeScanning.getClient(this, scannerOptions)
+    }
+
+    /// هذه الواجهة تعمل على المحرّك المحفوظ (الهاتف المرسل).
+    private var ownEngine = false
+
+    /// على الهاتف المرسل فقط: محرّك محفوظ خارج الواجهة، فإغلاق التطبيق من
+    /// قائمة التطبيقات لا يوقف إرسال الرسائل. بقية الأجهزة (null) تُقلع
+    /// وتُغلق بالطريقة العادية.
+    override fun provideFlutterEngine(context: Context): FlutterEngine? {
+        val cache = FlutterEngineCache.getInstance()
+        if (!cache.contains(ENGINE) && !SmsKeepAliveService.isSenderPhone(context)) return null
+        ownEngine = true
+        return cache.get(ENGINE) ?: FlutterEngine(context.applicationContext, null, false).also {
+            GeneratedPluginRegistrant.registerWith(it)
+            cache.put(ENGINE, it)
+        }
+    }
+
+    override fun shouldDestroyEngineWithHost(): Boolean =
+        if (ownEngine) !SmsKeepAliveService.running
+        else super.shouldDestroyEngineWithHost()
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        super.cleanUpFlutterEngine(flutterEngine)
+        if (ownEngine && shouldDestroyEngineWithHost()) FlutterEngineCache.getInstance().remove(ENGINE)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        SmsKeepAliveService.ensure(this)
+    }
+
+    private companion object {
+        const val ENGINE = "main"
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {

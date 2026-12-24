@@ -8,9 +8,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import io.flutter.plugin.common.MethodCall
@@ -31,12 +34,23 @@ class SmsChannel(private val activity: Activity) : MethodChannel.MethodCallHandl
         private const val REPORT_TIMEOUT_MS = 60_000L
     }
 
+    /// الإرسال لا يحتاج الواجهة: يعمل وهي مغلقة.
+    private val app: Context = activity.applicationContext
+
     private var pendingPermission: MethodChannel.Result? = null
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "hasPermission" -> result.success(hasSmsPermission())
             "requestPermission" -> requestPermission(result)
+            "keepAlive" -> {
+                SmsKeepAliveService.set(app, call.argument<Boolean>("on") == true)
+                result.success(null)
+            }
+            "allowInBackground" -> {
+                allowInBackground()
+                result.success(null)
+            }
             "sims" -> result.success(listSims())
             "send" -> send(
                 call.argument<String>("phone") ?: "",
@@ -49,7 +63,7 @@ class SmsChannel(private val activity: Activity) : MethodChannel.MethodCallHandl
     }
 
     private fun granted(permission: String) =
-        activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+        app.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
     private fun hasSmsPermission() = granted(Manifest.permission.SEND_SMS)
 
@@ -60,10 +74,31 @@ class SmsChannel(private val activity: Activity) : MethodChannel.MethodCallHandl
         }
         pendingPermission?.success(hasSmsPermission())
         pendingPermission = result
-        activity.requestPermissions(
-            arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.READ_PHONE_STATE),
-            PERMISSION_REQUEST,
+        val wanted = mutableListOf(
+            Manifest.permission.SEND_SMS,
+            Manifest.permission.READ_PHONE_STATE,
         )
+        // إشعار «رسائل المحل تعمل» الدائم.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            wanted.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        activity.requestPermissions(wanted.toTypedArray(), PERMISSION_REQUEST)
+    }
+
+    /// نافذة أندرويد: السماح بالعمل في الخلفية دون توفير البطارية.
+    private fun allowInBackground() {
+        try {
+            val power = app.getSystemService(PowerManager::class.java) ?: return
+            if (power.isIgnoringBatteryOptimizations(app.packageName)) return
+            activity.startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:${app.packageName}"),
+                ),
+            )
+        } catch (_: Throwable) {
+            // بعض الهواتف لا توفّر النافذة: يبقى الإشعار الدائم كافياً غالباً.
+        }
     }
 
     /// تستدعيها MainActivity حين يجيب المستخدم على نافذة الصلاحية.
@@ -93,7 +128,7 @@ class SmsChannel(private val activity: Activity) : MethodChannel.MethodCallHandl
     @Suppress("DEPRECATION")
     private fun managerFor(simId: Int): SmsManager {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val base = activity.getSystemService(SmsManager::class.java)
+            val base = app.getSystemService(SmsManager::class.java)
             if (simId >= 0) base.createForSubscriptionId(simId) else base
         } else {
             if (simId >= 0) SmsManager.getSmsManagerForSubscriptionId(simId)
@@ -118,7 +153,7 @@ class SmsChannel(private val activity: Activity) : MethodChannel.MethodCallHandl
         }
 
         val parts = manager.divideMessage(text)
-        val action = "${activity.packageName}.SMS_SENT.${System.nanoTime()}"
+        val action = "${app.packageName}.SMS_SENT.${System.nanoTime()}"
         val handler = Handler(Looper.getMainLooper())
         var remaining = parts.size
         var failure: String? = null
@@ -131,7 +166,7 @@ class SmsChannel(private val activity: Activity) : MethodChannel.MethodCallHandl
             done = true
             handler.removeCallbacks(timeout)
             try {
-                activity.unregisterReceiver(receiver)
+                app.unregisterReceiver(receiver)
             } catch (_: Throwable) {
             }
             val f = failure
@@ -159,17 +194,17 @@ class SmsChannel(private val activity: Activity) : MethodChannel.MethodCallHandl
 
         val filter = IntentFilter(action)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            activity.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
-            activity.registerReceiver(receiver, filter)
+            app.registerReceiver(receiver, filter)
         }
 
         val intents = ArrayList<PendingIntent>()
         for (i in parts.indices) {
-            val intent = Intent(action).setPackage(activity.packageName)
+            val intent = Intent(action).setPackage(app.packageName)
             intents.add(
                 PendingIntent.getBroadcast(
-                    activity,
+                    app,
                     i,
                     intent,
                     PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE,

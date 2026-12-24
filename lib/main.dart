@@ -19,6 +19,7 @@ import 'shared/services/badge_scan.dart';
 import 'shared/services/device_mode.dart';
 import 'shared/services/enter_confirm.dart';
 import 'shared/services/receipt_open.dart';
+import 'shared/services/scan_digits.dart';
 import 'shared/utils/receipt_code.dart';
 import 'shared/services/update_controller.dart';
 import 'shared/services/update_service.dart';
@@ -99,12 +100,26 @@ class _TahaBoutiqueAppState extends ConsumerState<TahaBoutiqueApp> {
     },
   );
 
+  /// الهاتف المرسل يبقى حيّاً بعد إغلاق التطبيق: فتحه من جديد يسأل عن القفل
+  /// كأي تشغيل.
+  late final AppLifecycleListener _lifecycle;
+
+  /// يحوّل ما يكتبه قارئ الباركود إلى أرقام في كل الخانات.
+  final _scanDigits = ScanDigitsListener();
+
   /// Enter يؤكّد أي نافذة منبثقة.
   final _enter = EnterConfirmListener();
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(
+      onDetach: () {
+        if (mounted) setState(() => _appUnlocked = false);
+      },
+    );
+    // قبل البقية: يصحّح الخانة قبل أن يصلها Enter.
+    _scanDigits.attach();
     _badges.attach();
     _enter.attach();
     // الفحص من هنا لا من شاشة القفل: يستمر بعد فتحها.
@@ -114,6 +129,8 @@ class _TahaBoutiqueAppState extends ConsumerState<TahaBoutiqueApp> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
+    _scanDigits.detach();
     _badges.detach();
     _enter.detach();
     super.dispose();

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:taha_boutique/features/credit/domain/models/credit_account_model.dart';
@@ -71,6 +73,32 @@ class FakeRepo implements SmsRepository {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// طابور يبثّ تغيّراته كما تفعل Firestore.
+class LiveRepo extends FakeRepo {
+  final _pending = StreamController<List<SmsMessage>>.broadcast();
+  int failures = 0;
+
+  void emit() => _pending.add([
+        for (final m in docs.values)
+          if (statuses[m.id] == SmsStatus.pending) m,
+      ]);
+  void emitStale(SmsMessage m) => _pending.add([m]);
+
+  @override
+  Stream<List<SmsMessage>> watchPending() => _pending.stream;
+
+  @override
+  Future<SmsClaim> claim(
+    String id, {
+    required String deviceId,
+    required SmsSettings settings,
+    required DateTime now,
+  }) {
+    if (failures-- > 0) throw StateError('offline');
+    return super.claim(id, deviceId: deviceId, settings: settings, now: now);
+  }
 }
 
 class FakeTransport implements SmsTransport {
@@ -429,9 +457,9 @@ void main() {
       expect(repo.docs.values.single.text, contains('سارة'));
     });
 
-    test('أنواع الاقتراح مطفأة حتى يشغّلها البائع', () async {
+    test('النوع الذي أطفأه البائع لا يُرسل', () async {
       final repo = FakeRepo();
-      final c = container(repo, on);
+      final c = container(repo, on.copyWith(typeEnabled: {'creditSale': false}));
       await Future<void>.delayed(Duration.zero);
       expect(
         await c
@@ -445,6 +473,80 @@ void main() {
             ),
         isFalse,
       );
+    });
+
+    test('دفعة فارسمون: رسالة بالمبلغ والباقي', () async {
+      final repo = FakeRepo();
+      final c = container(repo, on);
+      await Future<void>.delayed(Duration.zero);
+      await c.read(smsEventsProvider).reservationPayment(
+            paymentId: 'p9',
+            name: 'هدى',
+            phone: '0550123456',
+            amount: 700,
+            total: 2500,
+            remainingAfter: 800,
+          );
+      final text = repo.docs['reservationPayment_p9']!.text;
+      expect(text, contains('700'));
+      expect(text, contains('800'));
+    });
+  });
+
+  group('دون انتظار', () {
+    SmsSender live(LiveRepo repo, FakeTransport t, {List<bool>? alive}) =>
+        SmsSender(
+          repo: () => repo,
+          transport: t,
+          accounts: () async => const [],
+          phoneFor: (_) => null,
+          gap: Duration.zero,
+          retryAfter: const Duration(milliseconds: 40),
+          deviceId: () async => 'me',
+          keepAlive: (v) async => alive?.add(v),
+        );
+
+    test('تُرسل لحظة وصولها إلى الطابور', () async {
+      final repo = LiveRepo();
+      final t = FakeTransport();
+      final s = live(repo, t);
+      await s.sync(on);
+      await repo.enqueue(msg('a'));
+      repo.emit();
+      await pumpEventQueue();
+      expect(t.sent, hasLength(1));
+      s.stop();
+    });
+
+    test('انقطاع عابر: تُعاد المحاولة وحدها ولا تنتظر رسالة أخرى', () async {
+      final repo = LiveRepo()..failures = 2;
+      final t = FakeTransport();
+      final s = live(repo, t);
+      await s.sync(on);
+      await repo.enqueue(msg('a'));
+      repo.emit();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(t.sent, isEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(t.sent, hasLength(1));
+      // تحديث متأخّر ما زال يعرضها: لا تُرسل ثانية.
+      repo.emitStale(msg('a'));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(t.sent, hasLength(1));
+      s.stop();
+    });
+
+    test('يبقى حيّاً في الخلفية ما دام يرسل فقط', () async {
+      final alive = <bool>[];
+      final s = live(LiveRepo(), FakeTransport(), alive: alive);
+      await s.sync(on);
+      await s.sync(on);
+      expect(alive, [true]);
+      await s.sync(on.copyWith(enabled: false));
+      expect(alive, [true, false]);
+      await s.sync(on);
+      await s.sync(on.copyWith(senderDeviceId: 'other'));
+      expect(alive, [true, false, true, false]);
     });
   });
 }

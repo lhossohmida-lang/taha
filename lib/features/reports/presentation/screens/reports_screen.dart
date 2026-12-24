@@ -411,6 +411,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                         return _WithdrawalCard(tx: entry.withdrawal!);
                       }
                       final sale = entry.sale!;
+                      final narrow = MediaQuery.sizeOf(context).width < 600;
                       return Card(
                         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                         child: ExpansionTile(
@@ -427,7 +428,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                           subtitle: Text(
                             '${DateFormat('yyyy-MM-dd HH:mm').format(sale.timestamp)} • ${sale.paymentMethod}'
                             '${(sale.customerName ?? '').isNotEmpty ? ' • ${sale.customerName}' : ''}'
-                            '${sale.paymentMethod == 'كريدي' ? ' • دين: يُحسب عند الدفع' : ''}',
+                            '${sale.paymentMethod == 'كريدي' ? ' • دين: يُحسب عند الدفع' : ''}'
+                            '${sale.reservationPaid ? ' • حُسبت دفعاته يوم دفعها' : ''}',
                             style: const TextStyle(fontSize: 12),
                           ),
                           trailing: Row(
@@ -441,16 +443,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                                   color: _getPaymentColor(sale.paymentMethod),
                                 ),
                               ),
-                              IconButton(
-                                icon: const Icon(Icons.print, color: Color(0xFFA2829F)),
-                                tooltip: 'إعادة طباعة الفاتورة',
-                                onPressed: () => _reprintInvoice(sale),
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.image_outlined, color: Colors.blueGrey),
-                                tooltip: 'عرض صورة الفاتورة',
-                                onPressed: () => showInvoicePreview(context, sale),
-                              ),
+                              // في الهاتف تنزل الأزرار داخل البطاقة ليبقى
+                              // مكان للكتابة.
+                              if (!narrow) ..._invoiceButtons(sale),
                             ],
                           ),
                           children: [
@@ -473,15 +468,19 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                             )),
                             Padding(
                               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              child: Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 8,
                                 children: [
                                   Text(
                                     'طريقة الدفع: ${sale.paymentMethod}',
                                     style: TextStyle(color: _getPaymentColor(sale.paymentMethod), fontWeight: FontWeight.bold),
                                   ),
                                   Row(
+                                    mainAxisSize: MainAxisSize.min,
                                     children: [
+                                      if (narrow) ..._invoiceButtons(sale),
                                       IconButton(
                                         icon: const Icon(Icons.delete_outline, color: Colors.red),
                                         tooltip: 'حذف الفاتورة من السجل',
@@ -523,6 +522,19 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       ),
     );
   }
+
+  List<Widget> _invoiceButtons(Sale sale) => [
+        IconButton(
+          icon: const Icon(Icons.print, color: Color(0xFFA2829F)),
+          tooltip: 'إعادة طباعة الفاتورة',
+          onPressed: () => _reprintInvoice(sale),
+        ),
+        IconButton(
+          icon: const Icon(Icons.image_outlined, color: Colors.blueGrey),
+          tooltip: 'عرض صورة الفاتورة',
+          onPressed: () => showInvoicePreview(context, sale),
+        ),
+      ];
 
   /// إغلاق الصندوق: يبدأ يوماً محاسبياً جديداً فوراً.
   ///
@@ -826,12 +838,14 @@ class _WithdrawalCard extends ConsumerWidget {
 
   bool get _isIncome => tx.type == 'Income';
 
-  /// الإرجاع ودفعة الكريدي مرتبطان بفاتورة أو دين: حذف الحركة وحدها يُفسد
+  /// الإرجاع ودفعات الكريدي والفارسمون مرتبطة بفاتورة أو دين: حذف الحركة وحدها يُفسد
   /// الحساب، فلا زر حذف لهما.
   bool get _canDelete => !_isIncome && !isRefund(tx.type, tx.note);
 
   String get _typeLabel {
-    if (_isIncome) return 'دفعة كريدي';
+    if (_isIncome) {
+      return tx.note.contains('فارسمون') ? 'دفعة فارسمون' : 'دفعة كريدي';
+    }
     if (isRefund(tx.type, tx.note)) return 'إرجاع للزبونة';
     switch (tx.type) {
       case 'Withdrawal':

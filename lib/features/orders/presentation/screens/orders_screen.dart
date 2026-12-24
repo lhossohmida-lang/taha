@@ -347,6 +347,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
       itemBuilder: (context, index) {
         final order = visible[index];
         final selected = isWide && _selectedId == order.id;
+        final phone = MediaQuery.sizeOf(context).width < 600;
 
         return Card(
           margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -392,9 +393,31 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                   '${order.createdAt != null ? ' • ${_dateFormat.format(order.createdAt!)}' : ''}',
                   style: const TextStyle(fontSize: 11, color: Colors.grey),
                 ),
+                if (phone)
+                  Text(
+                    '${order.total.toStringAsFixed(0)} د.ج',
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: _statusColor(order.status),
+                        fontSize: 13),
+                  ),
               ],
             ),
-            trailing: Row(
+            // في الهاتف: السعر تحت الاسم والأزرار في قائمة، ليبقى للكتابة مكان.
+            trailing: phone
+                ? PopupMenuButton<String>(
+                    onSelected: (v) =>
+                        v == 'print' ? _printLabel(order) : _deleteOrder(order),
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                          value: 'print', child: Text('طباعة ملصق الطلبية')),
+                      PopupMenuItem(
+                          value: 'delete',
+                          child: Text('حذف الطلبية',
+                              style: TextStyle(color: Colors.red))),
+                    ],
+                  )
+                : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(

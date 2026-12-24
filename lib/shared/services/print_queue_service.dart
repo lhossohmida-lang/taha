@@ -230,8 +230,7 @@ class PrintQueueWorker {
             final res = Reservation.fromFirestore(held);
             sale = reservationVoucher(res);
             extraTotals = [
-              MapEntry('العربون المدفوع (د.ج)',
-                  res.depositAmount.toStringAsFixed(2)),
+              MapEntry('المدفوع (د.ج)', res.paidAmount.toStringAsFixed(2)),
               MapEntry('الباقي (د.ج)', res.remainingAmount.toStringAsFixed(2)),
             ];
           }

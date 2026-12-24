@@ -1,5 +1,13 @@
 import '../../sales/domain/models/sale_model.dart';
 
+/// نوع الحركة المخصّص لإرجاع منتج إلى الزبونة.
+///
+/// إرجاع المنتج **ليس مصروفاً على المحل**، بل إلغاء لجزء من بيعة: الفاتورة
+/// نفسها تُنقص فتقلّ المبيعات والفائدة تلقائياً، والنقود تخرج من الصندوق.
+/// حسابه ضمن المصاريف كان يُنقص «الفائدة بعد المصاريف» مرّتين — مرّة لأن
+/// الفاتورة نقصت ومرّة لأنه عُدّ مصروفاً.
+const String kRefundType = 'Refund';
+
 /// مجاميع فترة: المداخيل وتكلفة البضاعة المقابلة لها.
 class ReportTotals {
   final double revenue;
@@ -24,11 +32,19 @@ bool isCreditCollection(Map<String, dynamic> tx) {
       note.startsWith('دفعة من حساب كريدي');
 }
 
+/// هل هذه الحركة دفعة فارسمون (العربون أو دفعة بعده)؟
+bool isReservationPayment(Map<String, dynamic> tx) =>
+    tx['type'] == 'Income' &&
+    (tx['reservationId'] as String? ?? '').isNotEmpty;
+
 /// مداخيل وتكلفة الفترة.
 ///
 /// القاعدة: **المال يُحسب حين يُقبض أو يُردّ**.
 ///
-/// * البيع النقدي والفارسمون المكتمل: يُحسب مجموع الفاتورة في يومها.
+/// * البيع النقدي: يُحسب مجموع الفاتورة في يومها.
+/// * الفارسمون: تُحسب كل دفعة يوم دفعها، وتذهب إلى رأس المال أولاً حتى
+///   يُغطّى سعر الشراء (`costPart`) ثم تصير فائدة. الحجوزات القديمة التي
+///   اكتملت قبل هذا النظام تُحسب فاتورتها في يومها.
 /// * الكريدي: الفاتورة لا تُحسب إطلاقاً، وتُحسب كل دفعة يوم دفعها، وتكلفتها
 ///   بنسبة تكلفة بضاعة ذلك الحساب.
 /// * الإرجاع والاستبدال: يُحسبان يوم حدوثهما. الفاتورة الأصلية عُدّلت في
@@ -60,7 +76,7 @@ ReportTotals computeTotals({
         entry[0] += sale.totalAmount;
         entry[1] += c;
       }
-    } else if (inRange(sale.timestamp)) {
+    } else if (!sale.reservationPaid && inRange(sale.timestamp)) {
       revenue += sale.totalAmount;
       cost += saleCost(sale);
     }
@@ -92,7 +108,10 @@ ReportTotals computeTotals({
         cost += dc;
       }
     } else if (inRange(at)) {
-      if (isCreditCollection(tx)) {
+      if (isReservationPayment(tx)) {
+        revenue += amount;
+        cost += (tx['costPart'] as num? ?? 0).toDouble();
+      } else if (isCreditCollection(tx)) {
         revenue += amount;
         cost += amount * ratio(tx);
       } else if (tx['creditRefund'] == true) {

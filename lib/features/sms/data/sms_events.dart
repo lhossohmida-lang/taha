@@ -158,6 +158,32 @@ class SmsEvents {
     );
   }
 
+  /// دفعة أخرى من ثمن سلعة محجوزة.
+  Future<bool> reservationPayment({
+    required String paymentId,
+    required String name,
+    String phone = '',
+    String customerId = '',
+    required double amount,
+    required double total,
+    required double remainingAfter,
+  }) {
+    return _queue(
+      type: SmsType.reservationPayment,
+      id: 'reservationPayment_$paymentId',
+      phone: phoneFor(phone: phone, name: name, customerId: customerId),
+      name: name,
+      text: (s) => buildSmsText(
+        s,
+        SmsType.reservationPayment,
+        name: name,
+        amount: amount,
+        total: total,
+        remaining: remainingAfter,
+      ),
+    );
+  }
+
   Future<bool> reservationCompleted({
     required String reservationId,
     required String name,

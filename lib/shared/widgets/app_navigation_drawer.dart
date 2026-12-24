@@ -113,6 +113,17 @@ class AppNavigationDrawer extends ConsumerWidget {
                       context.go('/sales');
                     },
                   ),
+                // من يبيع يدخل القرعة أصلاً من زرّها في نقطة البيع.
+                if (canSee('/sales'))
+                  _DrawerItem(
+                    icon: Icons.card_giftcard,
+                    title: 'طومبولة',
+                    isSelected: location == '/sales/lottery',
+                    onTap: () {
+                      Navigator.pop(context);
+                      context.go('/sales/lottery');
+                    },
+                  ),
                 if (canSee('/sales'))
                   _DrawerItem(
                     icon: Icons.assignment_return_outlined,

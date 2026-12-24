@@ -25,6 +25,9 @@ class CapitalScreen extends ConsumerWidget {
     final onlineRetail = ref.watch(onlineStockRetailValueProvider);
     final cash = ref.watch(cashboxBalanceProvider);
     final credits = ref.watch(receivablesProvider);
+    final reservedCapital = ref.watch(reservedStockCapitalProvider);
+    final heldCapital = ref.watch(heldStockCapitalProvider);
+    final reservedZakat = ref.watch(reservedForZakatProvider);
     final zakatBase = ref.watch(zakatBaseProvider);
 
     final normalCount = ref.watch(inventoryProvider).value?.length ?? 0;
@@ -74,6 +77,18 @@ class CapitalScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
           _CapitalCard(
+            title: 'بضاعة محجوزة',
+            subtitle: 'خرجت من المخزون ولم تُسلَّم بعد (بسعر الشراء)',
+            value: reservedCapital + heldCapital,
+            icon: Icons.bookmark_outline,
+            color: Colors.purple,
+            details: [
+              _Detail('الفارسمون', reservedCapital),
+              _Detail('السلال المعلّقة (الانتظار)', heldCapital),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _CapitalCard(
             title: 'الزكاة',
             subtitle: 'وعاء الزكاة × 2.5٪',
             value: zakat,
@@ -85,6 +100,7 @@ class CapitalScreen extends ConsumerWidget {
               _Detail('المخزون الإلكتروني (بسعر البيع)', onlineRetail),
               _Detail('نقود الصندوق', cash),
               _Detail('كريديات الزبائن', credits),
+              _Detail('باقي الفارسمون والسلال المعلّقة', reservedZakat),
               _Detail('مجموع الوعاء', zakatBase, bold: true),
             ],
           ),
@@ -97,7 +113,8 @@ class CapitalScreen extends ConsumerWidget {
             ),
             child: const Text(
               'الزكاة تُحسب على المخزون العادي والخاص والإلكتروني معاً بسعر '
-              'البيع، مع نقود الصندوق وكريديات الزبائن المنتظرة. '
+              'البيع، مع نقود الصندوق وكريديات الزبائن المنتظرة وما بقي من '
+              'الفارسمون. '
               'المخزونان الخاص والإلكتروني خارج رأس المال العادي، لكنهما '
               'داخل الزكاة لأنهما مال مملوك.',
               style: TextStyle(fontSize: 11.5, color: Colors.grey),

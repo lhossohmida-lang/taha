@@ -10,6 +10,7 @@ import '../../features/inventory/presentation/screens/add_product_screen.dart';
 import '../../features/inventory/presentation/screens/image_migration_screen.dart';
 import '../../features/inventory/domain/models/product_model.dart';
 import '../../features/sales/presentation/screens/sales_screen.dart';
+import '../../features/lottery/presentation/screens/lottery_screen.dart';
 import '../../features/cashbox/presentation/screens/cashbox_screen.dart';
 import '../../features/credit/presentation/screens/credit_accounts_screen.dart';
 import '../../features/reports/presentation/screens/reports_screen.dart';
@@ -162,6 +163,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/sales',
         builder: (context, state) => const SalesScreen(),
+      ),
+      // تحت /sales: صلاحيتها هي صلاحية البيع نفسها.
+      GoRoute(
+        path: '/sales/lottery',
+        builder: (context, state) => const LotteryScreen(asSection: true),
       ),
       GoRoute(
         path: '/cashbox',

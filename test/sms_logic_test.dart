@@ -109,14 +109,18 @@ void main() {
   });
 
   group('SmsSettings', () {
-    test('الافتراضي: مطفأ، والأنواع المقترحة مطفأة', () {
+    test('الافتراضي: مطفأ، وعند التشغيل كل رسائل الدفع مشغّلة', () {
       const s = SmsSettings();
       expect(s.enabled, isFalse);
       expect(s.isOn(SmsType.debtPayment), isFalse);
       final on = s.copyWith(enabled: true);
       expect(on.isOn(SmsType.debtPayment), isTrue);
-      expect(on.isOn(SmsType.creditSale), isFalse);
-      expect(on.isOn(SmsType.reservationCompleted), isFalse);
+      expect(on.isOn(SmsType.creditSale), isTrue);
+      expect(on.isOn(SmsType.deposit), isTrue);
+      expect(on.isOn(SmsType.reservationPayment), isTrue);
+      expect(on.isOn(SmsType.reservationCompleted), isTrue);
+      final off = on.copyWith(typeEnabled: {'creditSale': false});
+      expect(off.isOn(SmsType.creditSale), isFalse);
     });
 
     test('قراءة وثيقة تالفة لا تُسقط شيئاً والقيم تبقى في حدودها', () {

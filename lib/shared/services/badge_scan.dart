@@ -5,6 +5,7 @@ import '../../features/auth/domain/models/user_model.dart';
 import '../../features/employees/data/attendance_repository.dart';
 import '../../features/employees/domain/attendance.dart';
 import '../utils/barcode_matcher.dart';
+import 'scan_digits.dart';
 
 /// رسائل تظهر من أي شاشة.
 final GlobalKey<ScaffoldMessengerState> appMessengerKey =
@@ -119,8 +120,11 @@ class BadgeScanListener {
       return KeyEventResult.ignored;
     }
 
+    // رقم المفتاح لا رمزه: القارئ يكتب & أو @ حسب لغة اللوحة.
     final ch = event.character;
-    if (ch != null && ch.length == 1) _buffer.add(ch, now);
+    if (ch != null && ch.length == 1) {
+      _buffer.add(physicalDigit(event) ?? ch, now);
+    }
     return KeyEventResult.ignored;
   }
 

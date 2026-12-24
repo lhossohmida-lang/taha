@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../shared/widgets/app_navigation_drawer.dart';
 import '../../../sms/data/sms_events.dart';
 import '../../data/lottery_repository.dart';
 import '../../domain/lottery_math.dart';
@@ -26,8 +27,12 @@ class LotteryScreen extends ConsumerStatefulWidget {
   /// الاستراحة بين فائز وآخر حين يُسحب أكثر من واحد.
   final Duration pauseBetween;
 
+  /// فُتحت من القائمة الجانبية (لا من زر نقطة البيع): تظهر فيها القائمة.
+  final bool asSection;
+
   const LotteryScreen({
     super.key,
+    this.asSection = false,
     this.spinDuration = const Duration(seconds: 7),
     this.pauseBetween = const Duration(milliseconds: 1200),
   });
@@ -230,8 +235,9 @@ class _LotteryScreenState extends ConsumerState<LotteryScreen>
               : (session.lastDraw?.winners ?? const <LotteryWinner>[]));
 
     return Scaffold(
+      drawer: widget.asSection ? const AppNavigationDrawer() : null,
       appBar: AppBar(
-        title: const Text('القرعة'),
+        title: const Text('طومبولة'),
         actions: [
           const Center(
             child: Text('وضع القرعة', style: TextStyle(fontSize: 13)),

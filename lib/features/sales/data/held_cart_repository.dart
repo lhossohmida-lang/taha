@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../auth/presentation/providers/auth_provider.dart';
+import '../../inventory/data/stock_moves.dart';
 import '../domain/models/sale_model.dart';
 import '../../../shared/services/queue_write.dart';
 
@@ -15,6 +16,9 @@ class HeldCart {
   final DateTime createdAt;
   final String note;
 
+  /// خرجت بضاعتها من المخزون عند التعليق (السلال القديمة: false).
+  final bool stockTaken;
+
   const HeldCart({
     required this.id,
     required this.customerName,
@@ -22,6 +26,7 @@ class HeldCart {
     this.discount = 0,
     required this.createdAt,
     this.note = '',
+    this.stockTaken = false,
   });
 
   double get total =>
@@ -35,6 +40,7 @@ class HeldCart {
         'discount': discount,
         'createdAt': createdAt.toIso8601String(),
         'note': note,
+        'stockTaken': stockTaken,
       };
 
   factory HeldCart.fromFirestore(DocumentSnapshot doc) {
@@ -51,6 +57,7 @@ class HeldCart {
           ? DateTime.tryParse(map['createdAt']) ?? DateTime.now()
           : DateTime.now(),
       note: map['note'] ?? '',
+      stockTaken: map['stockTaken'] == true,
     );
   }
 }
@@ -68,6 +75,8 @@ class HeldCartRepository {
 
   CollectionReference get _held =>
       _firestore.collection('stores').doc(storeId).collection('held_carts');
+  CollectionReference get _products =>
+      _firestore.collection('stores').doc(storeId).collection('products');
 
   Stream<List<HeldCart>> watch() {
     if (storeId.isEmpty) return Stream.value(const []);
@@ -78,12 +87,14 @@ class HeldCartRepository {
     });
   }
 
+  /// يعلّق السلة ويُخرج بضاعتها من المخزون. يرمي إن لم تكفِ الكمية.
   Future<void> hold({
     required String customerName,
     required List<SaleItem> items,
     double discount = 0,
     String note = '',
   }) async {
+    final stock = await resolveStock(_products, items, mustHave: true);
     final cart = HeldCart(
       id: const Uuid().v4(),
       customerName: customerName.trim(),
@@ -91,11 +102,46 @@ class HeldCartRepository {
       discount: discount,
       createdAt: DateTime.now(),
       note: note.trim(),
+      stockTaken: true,
     );
-    queueWrite(_held.doc(cart.id).set(cart.toMap()));
+    final batch = _firestore.batch();
+    batch.set(_held.doc(cart.id), cart.toMap());
+    for (final e in stock.entries) {
+      batch.update(e.key, {'quantity': FieldValue.increment(-e.value)});
+    }
+    queueWrite(batch.commit());
   }
 
-  Future<void> remove(String id) async => queueWrite(_held.doc(id).delete());
+  /// يُخرج بضاعة سلة قديمة (عُلّقت قبل هذا النظام) من المخزون.
+  Future<void> takeStock(HeldCart cart) async {
+    if (cart.stockTaken) return;
+    final stock = await resolveStock(_products, cart.items, mustHave: true);
+    await _firestore.runTransaction((tx) async {
+      final ref = _held.doc(cart.id);
+      final snap = await tx.get(ref);
+      if (!snap.exists || HeldCart.fromFirestore(snap).stockTaken) return;
+      for (final e in stock.entries) {
+        tx.update(e.key, {'quantity': FieldValue.increment(-e.value)});
+      }
+      tx.update(ref, {'stockTaken': true});
+    });
+  }
+
+  /// يزيل السلة المعلّقة وتعود بضاعتها إلى المخزون (حذف أو استعادة).
+  Future<void> remove(HeldCart cart) async {
+    final ref = _held.doc(cart.id);
+    if (!cart.stockTaken) return queueWrite(ref.delete());
+    final stock = await resolveStock(_products, cart.items, mustHave: false);
+    final batch = _firestore.batch();
+    // التعديل يفشل إن حذفها جهاز آخر، فتفشل الدفعة كلها ولا تعود
+    // البضاعة إلى المخزون مرّتين.
+    batch.update(ref, {'stockTaken': false});
+    for (final e in stock.entries) {
+      batch.update(e.key, {'quantity': FieldValue.increment(e.value)});
+    }
+    batch.delete(ref);
+    queueWrite(batch.commit());
+  }
 }
 
 final heldCartsProvider = StreamProvider<List<HeldCart>>((ref) {

@@ -84,6 +84,29 @@ class CashboxRepository {
       }
     }
 
+    // دفعة فارسمون لم يُسلَّم بعد: تُنقص من المدفوع أيضاً.
+    final raw = doc.data() as Map<String, dynamic>? ?? {};
+    final reservationId = raw['reservationId'] as String? ?? '';
+    if (reservationId.isNotEmpty) {
+      final resRef = _firestore
+          .collection('stores')
+          .doc(storeId)
+          .collection('reservations')
+          .doc(reservationId);
+      final res = (await resRef.get()).data();
+      if (res != null && res['status'] == 'active') {
+        batch.update(resRef, {
+          'paidAmount': FieldValue.increment(-tx.amount),
+          'capitalPaid':
+              FieldValue.increment(-(raw['costPart'] as num? ?? 0).toDouble()),
+          'payments': [
+            for (final p in res['payments'] as List? ?? const [])
+              if (p is Map && p['id'] != transactionId) p,
+          ],
+        });
+      }
+    }
+
     await batch.commit();
   }
 

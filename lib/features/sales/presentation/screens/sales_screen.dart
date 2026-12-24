@@ -22,6 +22,7 @@ import '../../../../shared/widgets/barcode_scanner_dialog.dart' as c_dialog;
 import '../../../../shared/utils/barcode_matcher.dart';
 import '../../../../shared/widgets/glass_container.dart';
 import '../../../../shared/widgets/idle_refocus.dart';
+import '../../../../shared/widgets/old_stock_banner.dart';
 import '../../../../shared/widgets/section_search_field.dart';
 import '../../../../shared/widgets/app_navigation_drawer.dart';
 import '../../../../shared/utils/receipt_service.dart';
@@ -501,7 +502,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               const Text(
-                'تُحفظ المنتجات باسم الزبونة وتُفرَّغ السلة، وتستعيدها متى عادت.',
+                'تُحفظ المنتجات باسم الزبونة وتخرج من المخزون، وتستعيدها متى عادت.',
                 style: TextStyle(fontSize: 12, color: Colors.grey),
               ),
               const SizedBox(height: 14),
@@ -617,6 +618,13 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                         hint: 'ابحث بالاسم أو الملاحظة أو المنتج...',
                         onChanged: (v) => setDlg(() => query = v),
                       ),
+                    if (all.any((c) => !c.stockTaken))
+                      OldStockBanner(
+                        count: all.where((c) => !c.stockTaken).length,
+                        onTake: () => _takeHeldStock(
+                          all.where((c) => !c.stockTaken).toList(),
+                        ),
+                      ),
                     if (all.isEmpty)
                       const Padding(
                         padding: EdgeInsets.symmetric(vertical: 30),
@@ -685,9 +693,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                                       color: Colors.red,
                                     ),
                                     tooltip: 'حذف',
-                                    onPressed: () => ref2
-                                        .read(heldCartRepositoryProvider)
-                                        .remove(held.id),
+                                    onPressed: () => _deleteHeld(ctx, held),
                                   ),
                                 ],
                               ),
@@ -707,6 +713,52 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
             );
           },
         ),
+      ),
+    );
+  }
+
+  Future<void> _deleteHeld(BuildContext ctx, HeldCart held) async {
+    final ok = await showDialog<bool>(
+      context: ctx,
+      builder: (c) => AlertDialog(
+        title: const Text('حذف السلة المعلّقة'),
+        content: Text(
+          held.stockTaken
+              ? 'تُحذف سلة «${held.customerName}» وتعود منتجاتها إلى المخزون.'
+              : 'تُحذف سلة «${held.customerName}».',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('رجوع'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) await ref.read(heldCartRepositoryProvider).remove(held);
+  }
+
+  /// السلال التي عُلّقت قبل أن يصير التعليق يُخرج من المخزون.
+  Future<void> _takeHeldStock(List<HeldCart> old) async {
+    var done = 0;
+    String? error;
+    for (final h in old) {
+      try {
+        await ref.read(heldCartRepositoryProvider).takeStock(h);
+        done++;
+      } catch (e) {
+        error = '${h.customerName}: $e'.replaceAll('Exception: ', '');
+      }
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(error ?? 'أُخرجت بضاعة $done سلة من المخزون ✓'),
+        backgroundColor: error == null ? Colors.green : Colors.red,
       ),
     );
   }
@@ -734,9 +786,10 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
       if (replace != true) return;
     }
 
+    // تعود البضاعة إلى المخزون أولاً، ثم يُخرجها البيع كالعادة.
+    await ref.read(heldCartRepositoryProvider).remove(held);
     ref.read(cartProvider.notifier).replaceAll(held.items);
     ref.read(globalDiscountProvider.notifier).updateDiscount(held.discount);
-    await ref.read(heldCartRepositoryProvider).remove(held.id);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -1903,10 +1956,11 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
         customerIsVip: customer?.isVip ?? selection.isVip,
       );
 
-      _fireWrite(
-        ref.read(reservationRepositoryProvider).createReservation(res),
-        'الفارسمون',
-      );
+      // نقص الكمية يوقف الحجز هنا: قبل الوصل والرسالة وتفريغ السلة.
+      final write = await ref
+          .read(reservationRepositoryProvider)
+          .prepareReservation(res, userId: _cashierId);
+      _fireWrite(write.commit(), 'الفارسمون');
 
       // وصل الحجز يُبنى من نفس بيانات الفاتورة حتى يحمل اسم المحل واسم الزبون.
       final voucher = Sale(
@@ -2287,9 +2341,15 @@ class _ReservationDepositDialogState extends State<_ReservationDepositDialog> {
         ElevatedButton(
           onPressed: () {
             final amount = double.tryParse(_amountController.text) ?? 0.0;
-            if (amount <= 0) {
+            if (amount <= 0 || amount > widget.total) {
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('الرجاء إدخال العربون المدفوع')),
+                SnackBar(
+                  content: Text(
+                    amount <= 0
+                        ? 'الرجاء إدخال العربون المدفوع'
+                        : 'العربون أكبر من ثمن البضاعة',
+                  ),
+                ),
               );
               return;
             }

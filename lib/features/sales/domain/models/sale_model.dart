@@ -54,6 +54,9 @@ class Sale {
   /// معرّف حساب الكريدي المرتبط بالفاتورة (إن كانت بيعة كريدي).
   final String? creditAccountId;
 
+  /// فارسمون دُفع على دفعات: ماله حُسب يوم كل دفعة، فلا تُحسب الفاتورة.
+  final bool reservationPaid;
+
   Sale({
     required this.id,
     required this.items,
@@ -67,6 +70,7 @@ class Sale {
     this.customerName,
     this.customerIsVip = false,
     this.creditAccountId,
+    this.reservationPaid = false,
   });
 
   double get subtotal => items.fold(0.0, (sum, item) => sum + item.total);
@@ -84,6 +88,7 @@ class Sale {
       'customerName': customerName,
       'customerIsVip': customerIsVip,
       'creditAccountId': creditAccountId,
+      if (reservationPaid) 'reservationPaid': true,
     };
   }
 
@@ -102,6 +107,7 @@ class Sale {
       customerName: map['customerName'],
       customerIsVip: map['customerIsVip'] ?? false,
       creditAccountId: map['creditAccountId'],
+      reservationPaid: map['reservationPaid'] == true,
     );
   }
 }

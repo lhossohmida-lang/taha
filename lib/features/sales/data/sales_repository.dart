@@ -5,8 +5,6 @@ import '../domain/refund_math.dart';
 import '../../reports/domain/report_math.dart';
 import '../../auth/presentation/providers/auth_provider.dart';
 import '../../inventory/domain/models/product_model.dart';
-import '../../reports/presentation/providers/reports_provider.dart'
-    show kRefundType;
 import 'package:uuid/uuid.dart';
 
 final salesRepositoryProvider = Provider<SalesRepository>((ref) {
@@ -301,7 +299,9 @@ class SalesRepository {
         'amount': refundAmount,
         'adjRevenue': -refundAmount,
         'adjCost': -returnedCost,
-        'saleAt': sale.timestamp.toIso8601String(),
+        // الفارسمون بالدفعات: فاتورته لا تُحسب، فلا شيء يُصحَّح في يومها.
+        if (!sale.reservationPaid)
+          'saleAt': sale.timestamp.toIso8601String(),
       });
     }
 
@@ -445,7 +445,8 @@ class SalesRepository {
         'amount': priceChanged ? difference.abs() : 0.0,
         'adjRevenue': priceChanged ? difference : 0.0,
         'adjCost': newCost - oldCost,
-        'saleAt': sale.timestamp.toIso8601String(),
+        if (!sale.reservationPaid)
+          'saleAt': sale.timestamp.toIso8601String(),
       });
     }
 

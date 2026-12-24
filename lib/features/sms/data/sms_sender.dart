@@ -8,6 +8,7 @@ import '../../credit/presentation/providers/credit_provider.dart';
 import '../domain/sms_logic.dart';
 import '../domain/sms_models.dart';
 import 'sms_device_identity.dart';
+import 'sms_background.dart';
 import 'sms_events.dart';
 import 'sms_repository.dart';
 import 'sms_transport.dart';
@@ -26,12 +27,14 @@ final smsSenderProvider = Provider<SmsSender>((ref) {
     phoneFor: (account) => ref
         .read(smsEventsProvider)
         .phoneFor(phone: account.phoneNumber, name: account.customerName),
+    keepAlive: SmsBackground.keepAlive,
   );
   ref.onDispose(sender.stop);
   return sender;
 });
 
-/// يعمل على الهاتف المختار للإرسال فقط، ما دام التطبيق مفتوحاً فيه:
+/// يعمل على الهاتف المختار للإرسال فقط، والتطبيق مفتوح أو في الخلفية
+/// (انظر [SmsBackground]):
 /// - يلتقط الرسائل المنتظرة ويرسلها واحدة واحدة من شريحته.
 /// - يفحص الديون المتأخّرة كل نصف ساعة ويضع تذكيراتها في الطابور.
 /// - يُعلم بقية الأجهزة أنه متّصل (آخر ظهور).
@@ -50,12 +53,20 @@ class SmsSender {
   final DateTime Function() clock;
   final Future<String> Function() deviceId;
 
+  /// يُبقي التطبيق حيّاً في الخلفية ما دام هذا الهاتف يرسل.
+  final Future<void> Function(bool on)? keepAlive;
+
+  /// مهلة إعادة المحاولة لرسالة تعذّر أخذها (انقطاع، أو لم تصل الخادم بعد).
+  final Duration retryAfter;
+
   SmsSender({
     required this.repo,
     required this.transport,
     required this.accounts,
     required this.phoneFor,
-    this.gap = const Duration(seconds: 3),
+    this.keepAlive,
+    this.gap = const Duration(seconds: 1),
+    this.retryAfter = const Duration(seconds: 5),
     this.scanEvery = const Duration(minutes: 30),
     DateTime Function()? clock,
     Future<String> Function()? deviceId,
@@ -68,7 +79,14 @@ class SmsSender {
   Timer? _tick;
   Timer? _scanTimer;
   Timer? _firstScan;
+  Timer? _retry;
   List<SmsMessage> _pending = const [];
+
+  /// أُخذت من الطابور: لا تُعاد حتى تغادره (تحديث متأخّر قد يعرضها ثانية).
+  final Set<String> _taken = {};
+
+  /// تعذّر أخذها: لا تُجرَّب قبل هذا الوقت.
+  final Map<String, DateTime> _coolUntil = {};
   bool _working = false;
   bool _scanning = false;
 
@@ -81,14 +99,26 @@ class SmsSender {
     if (!transport.supported) return stop();
     _me ??= await deviceId();
     if (settings.senderDeviceId != _me) return stop();
+    // النظام مطفأ: يبقى يستمع (لرسالة التجربة) دون إشعار دائم في الخلفية.
+    _setKeepAlive(settings.enabled);
     if (running) return;
     await _start();
+  }
+
+  bool _alive = false;
+  void _setKeepAlive(bool on) {
+    if (_alive == on) return;
+    _alive = on;
+    unawaited(keepAlive?.call(on) ?? Future<void>.value());
   }
 
   Future<void> _start() async {
     final r = repo();
     _sub = r.watchPending().listen((list) {
       _pending = list;
+      final ids = {for (final m in list) m.id};
+      _taken.retainAll(ids);
+      _coolUntil.removeWhere((id, _) => !ids.contains(id));
       unawaited(_drain());
     }, onError: (Object e) => debugPrint('sms pending stream: $e'));
     unawaited(r.heartbeat(_me!, clock()));
@@ -104,6 +134,11 @@ class SmsSender {
   }
 
   void stop() {
+    _setKeepAlive(false);
+    _retry?.cancel();
+    _retry = null;
+    _taken.clear();
+    _coolUntil.clear();
     _sub?.cancel();
     _sub = null;
     _tick?.cancel();
@@ -124,16 +159,24 @@ class SmsSender {
         final now = clock();
         final next = _pending
             .where((m) => m.notBefore == null || !m.notBefore!.isAfter(now))
+            .where((m) => !_taken.contains(m.id))
+            .where((m) => !(_coolUntil[m.id]?.isAfter(now) ?? false))
             .firstOrNull;
         if (next == null) break;
-        _pending = _pending.where((m) => m.id != next.id).toList();
         final sent = await sendOne(next.id);
         if (sent && gap > Duration.zero) await Future<void>.delayed(gap);
       }
     } finally {
       _working = false;
     }
+    if (running && _pending.any((m) => _coolUntil.containsKey(m.id))) {
+      _retry?.cancel();
+      _retry = Timer(retryAfter, () => unawaited(_drain()));
+    }
   }
+
+  void _cool(String id, DateTime now) =>
+      _coolUntil[id] = now.add(retryAfter);
 
   /// يأخذ رسالة ويرسلها. يرجع `true` إن خرجت فعلاً.
   @visibleForTesting
@@ -146,10 +189,21 @@ class SmsSender {
     } catch (e) {
       // بلا إنترنت: تبقى منتظرة وتُحاول لاحقاً.
       debugPrint('sms claim failed: $e');
+      _cool(id, now);
       return false;
     }
     final msg = claim.message;
-    if (msg == null) return false;
+    if (msg == null) {
+      // تجاوزت الحدّ، أو أخذها غيره، أو كُتبت بلا إنترنت ولم تصل الخادم بعد.
+      if (claim.skippedReason != null) {
+        _taken.add(id);
+      } else {
+        _cool(id, now);
+      }
+      return false;
+    }
+    _coolUntil.remove(id);
+    _taken.add(id);
     try {
       await transport.send(msg.phone, msg.text, simId: _settings.senderSimId);
       await r.markSent(msg.id, clock());

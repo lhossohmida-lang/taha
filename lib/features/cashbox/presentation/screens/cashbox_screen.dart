@@ -95,18 +95,34 @@ class CashboxScreen extends ConsumerWidget {
                   itemBuilder: (context, index) {
                     final tx = transactions[index];
                     final isIncome = tx.type == 'Income' || tx.type == 'Initial';
+                    final phone = MediaQuery.sizeOf(context).width < 600;
+                    final amountText =
+                        '${isIncome ? "+" : "-"} ${tx.amount.toStringAsFixed(2)} د.ج';
                     return ListTile(
                       leading: Icon(
                         isIncome ? Icons.arrow_downward : Icons.arrow_upward,
                         color: isIncome ? Colors.green : Colors.red,
                       ),
                       title: Text(tx.note.isNotEmpty ? tx.note : (isIncome ? 'إيداع' : 'سحب')),
-                      subtitle: Text(tx.timestamp.toString().substring(0, 16)),
+                      // في الهاتف ينزل المبلغ تحت الملاحظة كي لا يعصرها.
+                      subtitle: Text.rich(TextSpan(children: [
+                        TextSpan(
+                            text: tx.timestamp.toString().substring(0, 16)),
+                        if (phone)
+                          TextSpan(
+                            text: '\n$amountText',
+                            style: TextStyle(
+                              color: isIncome ? Colors.green : Colors.red,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                            ),
+                          ),
+                      ])),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            '${isIncome ? "+" : "-"} ${tx.amount.toStringAsFixed(2)} د.ج',
+                          if (!phone) Text(
+                            amountText,
                             style: TextStyle(
                               color: isIncome ? Colors.green : Colors.red,
                               fontWeight: FontWeight.bold,
