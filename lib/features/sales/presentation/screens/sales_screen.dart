@@ -368,8 +368,9 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     final subtotal = ref.read(cartProvider.notifier).totalAmount;
     final manualDiscount = ref.read(globalDiscountProvider);
 
-    // وضع القرعة: كل مشتريات، أياً كان نوعها، تظهر لها بطاقة القرعة (اسم
-    // الزبون ورقمه اختيارياً). الكريدي والفارسمون يسألان عن الاسم أولاً،
+    // وضع القرعة: كل مشتريات، أياً كان نوعها، تظهر لها بطاقة القرعة. الرقم
+    // إجباري في الكريدي والفارسمون (بلا رقم لا تتم العملية)، واختياري في
+    // البيع العادي (بلا رقم لا يدخل الزبون القرعة). الكريدي والفارسمون يسألان عن الاسم أولاً،
     // فتأتي البطاقة بعدهما والاسم مكتوب فيها. خارج هذا الوضع لا شيء يتغيّر.
     final lottery = ref.read(lotteryProvider).value ?? LotterySession.idle;
     var lotteryChoice = const LotteryNameChoice('');
@@ -418,7 +419,8 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
         method: paymentMethod,
         participants: groupTickets(lottery.entries),
         initialName: selection.name,
-        initialPhone: selection.existing?.phoneNumber ?? '',
+        initialPhone: _knownPhone(paymentMethod, selection),
+        phoneRequired: paymentMethod != 'نقدًا',
       );
       if (choice == null || !mounted) return;
       lotteryChoice = choice;
@@ -870,6 +872,28 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     }
   }
 
+  /// رقم الزبون المسجّل من قبل (خانة الزبائن، حساب الكريدي، حجز سابق)، حتى
+  /// لا يُكتب من جديد في بطاقة القرعة.
+  String _knownPhone(String method, CustomerSelection selection) {
+    final name = Customer.normalizeName(selection.name);
+    if (name.isEmpty) return '';
+    bool same(String other) => Customer.normalizeName(other) == name;
+    return _firstPhone([
+      selection.existing?.phoneNumber,
+      for (final c in ref.read(customersProvider).value ?? const <Customer>[])
+        if (same(c.name)) c.phoneNumber,
+      if (method == 'كريدي')
+        for (final a
+            in ref.read(creditAccountsProvider).value ??
+                const <CreditAccount>[])
+          if (same(a.customerName)) a.phoneNumber,
+      if (method == 'فارسمون')
+        for (final r
+            in ref.read(reservationsProvider).value ?? const <Reservation>[])
+          if (same(r.customerName)) r.phoneNumber,
+    ]);
+  }
+
   /// أول رقم غير فارغ من القائمة.
   static String _firstPhone(List<String?> phones) {
     for (final p in phones) {
@@ -879,7 +903,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
   }
 
   /// يسجّل مشاركة في القرعة لمشتريات تمّت فعلاً (يُستدعى بعد نجاحها فقط).
-  /// اسم فارغ = لا مشاركة.
+  /// بلا اسم أو بلا رقم = لا مشاركة.
   void _enterLottery(LotteryNameChoice choice, String method, double total) {
     if (!choice.joins) return;
     unawaited(
@@ -1806,7 +1830,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
           id: finalAccountId,
           customerName: selection.name.trim(),
           // رقم الزبون (من خانة الزبائن أو بطاقة القرعة) لرسائل الدين.
-          phoneNumber: _firstPhone([customer?.phoneNumber, lottery.phone]),
+          phoneNumber: _firstPhone([lottery.phone, customer?.phoneNumber]),
           totalDebt: total,
           paidAmount: amountPaid,
           createdAt: DateTime.now(),
@@ -1825,12 +1849,13 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
             .update({
               'totalDebt': FieldValue.increment(total),
               'paidAmount': FieldValue.increment(amountPaid),
-              // حساب قديم بلا رقم: نكمله برقم الزبون إن عُرف الآن.
-              if (existingAccount.phoneNumber.trim().isEmpty &&
-                  _firstPhone([customer?.phoneNumber, lottery.phone])
+              // حساب بلا رقم، أو كُتب له رقم جديد الآن: نحفظه.
+              if ((existingAccount.phoneNumber.trim().isEmpty ||
+                      lottery.phone.isNotEmpty) &&
+                  _firstPhone([lottery.phone, customer?.phoneNumber])
                       .isNotEmpty)
                 'phoneNumber':
-                    _firstPhone([customer?.phoneNumber, lottery.phone]),
+                    _firstPhone([lottery.phone, customer?.phoneNumber]),
             });
       }
 
@@ -1892,9 +1917,10 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
               saleId: sale.id,
               name: selection.name.trim(),
               phone: _firstPhone([
+                // الرقم المكتوب الآن أحدث من كل رقم محفوظ.
+                lottery.phone,
                 existingAccount?.phoneNumber,
                 customer?.phoneNumber,
-                lottery.phone,
               ]),
               customerId: customer?.id ?? '',
               amount: total - amountPaid,
@@ -1947,7 +1973,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
       final res = Reservation(
         id: const Uuid().v4(),
         customerName: customer?.name ?? selection.name.trim(),
-        phoneNumber: _firstPhone([customer?.phoneNumber, lottery.phone]),
+        phoneNumber: _firstPhone([lottery.phone, customer?.phoneNumber]),
         items: cart,
         depositAmount: depositAmount,
         totalAmount: total,

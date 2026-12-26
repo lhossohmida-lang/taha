@@ -148,13 +148,19 @@ class LotteryBanner extends ConsumerWidget {
 class LotteryNameChoice {
   final String name;
 
-  /// رقم الهاتف (اختياري، موحّد بصيغة 0XXXXXXXXX أو فارغ).
+  /// رقم الهاتف (موحّد بصيغة 0XXXXXXXXX أو فارغ).
   final String phone;
   const LotteryNameChoice(this.name, [this.phone = '']);
-  bool get joins => name.trim().isNotEmpty;
+
+  /// لا يدخل القرعة إلا من سُجّل اسمه **ورقمه**: بلا رقم لا يمكن إبلاغه بالفوز.
+  bool get joins => name.trim().isNotEmpty && phone.trim().isNotEmpty;
 }
 
-/// بطاقة كتابة اسم الزبون (ورقمه اختيارياً) لمشتريات في وضع القرعة.
+/// بطاقة كتابة اسم الزبون ورقمه لمشتريات في وضع القرعة.
+///
+/// [phoneRequired] (الكريدي والفارسمون): لا تُغلق البطاقة إلا بإلغاء العملية
+/// أو برقم صحيح. وإلّا (البيع العادي) فالرقم اختياري، ومن لم يُكتب رقمه يُباع
+/// له ولا يدخل القرعة.
 ///
 /// يرجع `null` إن أُلغيت العملية (لا يُتمّ البيع)، و[LotteryNameChoice] بالاسم،
 /// أو باسم فارغ إن اختار البائع إتمام البيع بلا مشاركة. [initialName] يملأ
@@ -165,6 +171,7 @@ Future<LotteryNameChoice?> showLotteryNameCard(
   List<LotteryRow> participants = const [],
   String initialName = '',
   String initialPhone = '',
+  bool phoneRequired = false,
 }) {
   return showDialog<LotteryNameChoice>(
     context: context,
@@ -174,6 +181,7 @@ Future<LotteryNameChoice?> showLotteryNameCard(
       participants: participants,
       initialName: initialName,
       initialPhone: initialPhone,
+      phoneRequired: phoneRequired,
     ),
   );
 }
@@ -186,6 +194,7 @@ class LotteryNameCard extends StatefulWidget {
   final List<LotteryRow> participants;
   final String initialName;
   final String initialPhone;
+  final bool phoneRequired;
 
   const LotteryNameCard({
     super.key,
@@ -193,6 +202,7 @@ class LotteryNameCard extends StatefulWidget {
     this.participants = const [],
     this.initialName = '',
     this.initialPhone = '',
+    this.phoneRequired = false,
   });
 
   @override
@@ -202,22 +212,33 @@ class LotteryNameCard extends StatefulWidget {
 class _LotteryNameCardState extends State<LotteryNameCard> {
   late final _name = TextEditingController(text: widget.initialName.trim());
   late final _phone = TextEditingController(text: widget.initialPhone.trim());
+  final _phoneFocus = FocusNode();
+  String? _nameError;
   String? _phoneError;
+
+  bool get _hasPhone => _phone.text.trim().isNotEmpty;
 
   @override
   void initState() {
     super.initState();
-    // زبونة سبق أن سجّلت رقمها في هذه القرعة: نملؤه تلقائياً.
-    if (_phone.text.isEmpty && _name.text.isNotEmpty) {
-      final known = _rowFor(_name.text);
-      if (known != null && known.hasPhone) _phone.text = known.phone;
-    }
+    _fillKnownPhone();
+    _phoneFocus.addListener(() {
+      if (_phoneFocus.hasFocus) setState(_fillKnownPhone);
+    });
+  }
+
+  /// زبونة سبق أن سجّلت رقمها في هذه القرعة: نملؤه تلقائياً.
+  void _fillKnownPhone() {
+    if (_hasPhone || _name.text.trim().isEmpty) return;
+    final known = _rowFor(_name.text);
+    if (known != null && known.hasPhone) _phone.text = known.phone;
   }
 
   @override
   void dispose() {
     _name.dispose();
     _phone.dispose();
+    _phoneFocus.dispose();
     super.dispose();
   }
 
@@ -231,25 +252,28 @@ class _LotteryNameCardState extends State<LotteryNameCard> {
 
   void _submit() {
     final name = _name.text.trim();
-    if (name.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('اكتب اسم الزبون، أو اضغط «بدون مشاركة»')),
-      );
+    final rawPhone = _phone.text.trim();
+    // بيع عادي بلا رقم: يتمّ البيع ولا يدخل الزبون القرعة.
+    if (rawPhone.isEmpty && !widget.phoneRequired) {
+      Navigator.pop(context, const LotteryNameChoice(''));
       return;
     }
-    final rawPhone = _phone.text.trim();
-    String phone = '';
-    if (rawPhone.isNotEmpty) {
-      final normalized = normalizeLotteryPhone(rawPhone);
-      if (normalized == null) {
-        setState(
-          () =>
-              _phoneError = 'رقم غير صحيح (مثال: 0550123456) — أو اتركه فارغاً',
-        );
-        return;
-      }
-      phone = normalized;
+    final phone = normalizeLotteryPhone(rawPhone);
+    final String? phoneError;
+    if (phone != null) {
+      phoneError = null;
+    } else if (rawPhone.isEmpty) {
+      phoneError = 'رقم الهاتف إجباري في ${widget.method}';
+    } else if (widget.phoneRequired) {
+      phoneError = 'رقم غير صحيح (مثال: 0550123456)';
+    } else {
+      phoneError = 'رقم غير صحيح (مثال: 0550123456) — أو اتركه فارغاً';
     }
+    setState(() {
+      _nameError = name.isEmpty ? 'اكتب اسم الزبون' : null;
+      _phoneError = phoneError;
+    });
+    if (name.isEmpty || phone == null) return;
     Navigator.pop(context, LotteryNameChoice(name, phone));
   }
 
@@ -277,7 +301,7 @@ class _LotteryNameCardState extends State<LotteryNameCard> {
               SizedBox(width: 8),
               Flexible(
                 child: Text(
-                  'القرعة — اسم الزبون',
+                  'الطومبولة — الزبون ورقمه',
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
               ),
@@ -305,28 +329,35 @@ class _LotteryNameCardState extends State<LotteryNameCard> {
                 key: const Key('lottery-name-field'),
                 controller: _name,
                 autofocus: true,
-                textInputAction: TextInputAction.done,
-                onChanged: (_) => setState(() {}),
-                onSubmitted: (_) => _submit(),
-                decoration: const InputDecoration(
+                textInputAction: TextInputAction.next,
+                onChanged: (_) => setState(() => _nameError = null),
+                // إلى خانة الرقم، فلا يُنسى فيضيع حظّ الزبون في القرعة.
+                onSubmitted: (_) => _phoneFocus.requestFocus(),
+                decoration: InputDecoration(
                   labelText: 'اكتب اسم الزبون',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.person_outline),
+                  errorText: _nameError,
+                  border: const OutlineInputBorder(),
+                  prefixIcon: const Icon(Icons.person_outline),
                 ),
               ),
               const SizedBox(height: 12),
               TextField(
                 key: const Key('lottery-phone-field'),
                 controller: _phone,
+                focusNode: _phoneFocus,
                 keyboardType: TextInputType.phone,
                 textDirection: TextDirection.ltr,
-                onChanged: (_) {
-                  if (_phoneError != null) setState(() => _phoneError = null);
-                },
+                onChanged: (_) => setState(() => _phoneError = null),
                 onSubmitted: (_) => _submit(),
                 decoration: InputDecoration(
-                  labelText: 'رقم الهاتف (اختياري)',
+                  labelText: widget.phoneRequired
+                      ? 'رقم الهاتف (إجباري)'
+                      : 'رقم الهاتف',
                   hintText: '0550123456',
+                  helperText: widget.phoneRequired
+                      ? 'بلا رقم لا تتم العملية'
+                      : 'بلا رقم: يتمّ البيع ولا يدخل الزبون الطومبولة',
+                  helperMaxLines: 2,
                   errorText: _phoneError,
                   errorMaxLines: 2,
                   border: const OutlineInputBorder(),
@@ -358,6 +389,7 @@ class _LotteryNameCardState extends State<LotteryNameCard> {
                             ),
                           );
                           if (row.hasPhone) _phone.text = row.phone;
+                          _nameError = null;
                           _phoneError = null;
                         }),
                       ),
@@ -374,15 +406,19 @@ class _LotteryNameCardState extends State<LotteryNameCard> {
           onPressed: () => Navigator.pop(context, null),
           child: const Text('إلغاء'),
         ),
-        TextButton(
-          key: const Key('lottery-skip'),
-          onPressed: () => Navigator.pop(context, const LotteryNameChoice('')),
-          child: const Text('بدون مشاركة'),
-        ),
+        if (!widget.phoneRequired)
+          TextButton(
+            key: const Key('lottery-skip'),
+            onPressed: () =>
+                Navigator.pop(context, const LotteryNameChoice('')),
+            child: const Text('بدون مشاركة'),
+          ),
         ElevatedButton(
           key: const Key('lottery-submit'),
           onPressed: _submit,
-          child: const Text('تسجيل'),
+          child: Text(
+            _hasPhone || widget.phoneRequired ? 'تسجيل' : 'بيع بلا طومبولة',
+          ),
         ),
       ],
     );

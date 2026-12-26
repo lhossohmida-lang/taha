@@ -434,8 +434,8 @@ class _ParticipantsPanel extends StatelessWidget {
                       padding: const EdgeInsets.all(16),
                       child: Text(
                         active
-                            ? 'لا مشاركين بعد. كل بيع يُسجَّل باسم الزبون هنا.'
-                            : 'لا مشاركين. شغّل وضع القرعة فيُطلب اسم الزبون مع كل بيع.',
+                            ? 'لا مشاركين بعد. كل بيع باسم الزبون ورقمه يُسجَّل هنا.'
+                            : 'لا مشاركين. شغّل وضع القرعة فيُطلب اسم الزبون ورقمه مع كل بيع.',
                         textAlign: TextAlign.center,
                         style: const TextStyle(color: Colors.grey),
                       ),

@@ -16,6 +16,8 @@ import 'package:taha_boutique/features/inventory/domain/models/product_model.dar
 import 'package:taha_boutique/features/inventory/presentation/providers/inventory_provider.dart';
 import 'package:taha_boutique/features/lottery/data/lottery_repository.dart';
 import 'package:taha_boutique/features/lottery/domain/lottery_math.dart';
+import 'package:taha_boutique/features/reservations/domain/models/reservation_model.dart';
+import 'package:taha_boutique/features/reservations/presentation/providers/reservation_provider.dart';
 import 'package:taha_boutique/features/sales/data/held_cart_repository.dart';
 import 'package:taha_boutique/features/sales/data/pos_sync_service.dart';
 import 'package:taha_boutique/features/sales/data/sales_repository.dart';
@@ -123,6 +125,7 @@ class Rig {
   final sales = FakeSales();
   final credit = FakeCredit();
   final FakeLottery lottery;
+  List<Reservation> reservations = const [];
   Rig(bool lotteryOn) : lottery = FakeLottery(lotteryOn);
 }
 
@@ -177,6 +180,7 @@ Future<ProviderContainer> openSales(
         inventoryProvider.overrideWith((ref) => Stream.value([product])),
         creditAccountsProvider.overrideWith((ref) => Stream.value(const [])),
         customersProvider.overrideWith((ref) => Stream.value(const [])),
+        reservationsProvider.overrideWith((ref) => Stream.value(rig.reservations)),
         heldCartsCountProvider.overrideWithValue(0),
         posSyncServiceProvider.overrideWithValue(null),
         salesRepositoryProvider.overrideWithValue(rig.sales),
@@ -237,6 +241,7 @@ void main() {
     expect(cart.read(cartProvider), isNotEmpty);
 
     await tester.enterText(find.byKey(const Key('lottery-name-field')), 'أمينة');
+    await tester.enterText(find.byKey(const Key('lottery-phone-field')), '0550123456');
     await tester.tap(find.byKey(const Key('lottery-submit')));
     await tester.pumpAndSettle();
 
@@ -323,6 +328,7 @@ void main() {
     await tester.enterText(find.widgetWithText(TextField, 'اكتب اسم الزبون'), 'ليلى');
     await tester.tap(find.text('تأكيد'));
     await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('lottery-phone-field')), '0661223344');
     await tester.tap(find.byKey(const Key('lottery-submit')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('إلغاء'));
@@ -342,6 +348,7 @@ void main() {
       await tester.pump();
       await pressEnter(tester);
       await tester.enterText(find.byKey(const Key('lottery-name-field')), i == 0 ? 'سارة' : ' سارة ');
+      await tester.enterText(find.byKey(const Key('lottery-phone-field')), '0550123456');
       await tester.tap(find.byKey(const Key('lottery-submit')));
       await tester.pumpAndSettle();
     }
@@ -350,6 +357,90 @@ void main() {
     final rows = groupTickets(rig.lottery.session.entries);
     expect(rows.single.name, 'سارة');
     expect(rows.single.tickets, 2);
+  });
+
+  testWidgets('بيع عادي باسم وبلا رقم: يتمّ البيع ولا يدخل القرعة', (tester) async {
+    final rig = Rig(true);
+    final cart = await openSales(tester, rig);
+
+    await pressEnter(tester);
+    await tester.enterText(find.byKey(const Key('lottery-name-field')), 'أمينة');
+    await tester.pump();
+    expect(find.text('بيع بلا طومبولة'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('lottery-submit')));
+    await tester.pumpAndSettle();
+
+    expect(rig.sales.sales, hasLength(1));
+    expect(cart.read(cartProvider), isEmpty);
+    expect(rig.lottery.session.entries, isEmpty);
+  });
+
+  for (final method in ['كريدي', 'فارسمون']) {
+    testWidgets('$method في وضع القرعة: بلا رقم صحيح لا تتم العملية', (tester) async {
+      final rig = Rig(true);
+      final cart = await openSales(tester, rig);
+
+      await tester.tap(find.text(method));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'اكتب اسم الزبون'), 'ليلى');
+      await tester.tap(find.text('تأكيد'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('lottery-skip')), findsNothing);
+      for (final phone in ['', '12345']) {
+        await tester.enterText(find.byKey(const Key('lottery-phone-field')), phone);
+        await tester.tap(find.byKey(const Key('lottery-submit')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('lottery-phone-field')), findsOneWidget);
+        expect(
+          find.textContaining(phone.isEmpty ? 'إجباري في $method' : 'رقم غير صحيح'),
+          findsOneWidget,
+        );
+      }
+      await tester.tap(find.byKey(const Key('lottery-cancel')));
+      await tester.pumpAndSettle();
+
+      expect(rig.sales.sales, isEmpty);
+      expect(cart.read(cartProvider), isNotEmpty);
+      expect(rig.lottery.session.entries, isEmpty);
+    });
+
+    testWidgets('$method والقرعة مغلقة: لا يُطلب رقم', (tester) async {
+      await openSales(tester, Rig(false));
+      await tester.tap(find.text(method));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'اكتب اسم الزبون'), 'ليلى');
+      await tester.tap(find.text('تأكيد'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('lottery-phone-field')), findsNothing);
+      expect(find.text('إلغاء'), findsOneWidget);
+    });
+  }
+
+  testWidgets('فارسمون لزبونة لها حجز سابق: رقمها يُملأ وحده', (tester) async {
+    final rig = Rig(true)
+      ..reservations = [
+        Reservation(
+          id: 'r1',
+          customerName: 'ليلى',
+          phoneNumber: '0661223344',
+          items: const [],
+          depositAmount: 100,
+          totalAmount: 200,
+          createdAt: DateTime(2026),
+        ),
+      ];
+    final cart = await openSales(tester, rig);
+    // شاشة الفارسمون تراقبه في التطبيق.
+    cart.listen(reservationsProvider, (_, _) {});
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tap(find.text('فارسمون'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'اكتب اسم الزبون'), 'ليلى');
+    await tester.tap(find.text('تأكيد'));
+    await tester.pumpAndSettle();
+    final field = tester.widget<TextField>(find.byKey(const Key('lottery-phone-field')));
+    expect(field.controller!.text, '0661223344');
   });
 
   for (final entry in {

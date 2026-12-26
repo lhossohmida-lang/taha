@@ -20,7 +20,7 @@ class LotteryEntry {
   final double total;
   final DateTime at;
 
-  /// رقم هاتف الزبون (اختياري). لا يظهر على العجلة ولا على بطاقة الفائز إلا
+  /// رقم هاتف الزبون (فارغ في المشاركات القديمة فقط). لا يظهر على العجلة ولا على بطاقة الفائز إلا
   /// بعد قلبها.
   final String phone;
 
@@ -216,7 +216,7 @@ class LotteryDrawRecord {
 
 /// حالة القرعة الحالية (وثيقة واحدة لكل محل).
 class LotterySession {
-  /// وضع القرعة مشغَّل: يُطلب اسم الزبون (ورقمه اختيارياً) مع كل مشتريات.
+  /// وضع القرعة مشغَّل: يُطلب اسم الزبون ورقمه مع كل مشتريات.
   final bool active;
   final DateTime? startedAt;
   final List<LotteryEntry> entries;

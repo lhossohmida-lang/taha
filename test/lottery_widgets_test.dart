@@ -110,13 +110,14 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('lottery-name-field')), '  أمينة  ');
+      await tester.enterText(find.byKey(const Key('lottery-phone-field')), '0550123456');
       await tester.tap(find.byKey(const Key('lottery-submit')));
       await tester.pumpAndSettle();
       expect(result!.name, 'أمينة');
       expect(result!.joins, isTrue);
     });
 
-    testWidgets('Enter في الحقل يسجّل الاسم', (tester) async {
+    testWidgets('Enter ينتقل من الاسم إلى الرقم ثم يسجّل', (tester) async {
       LotteryNameChoice? result;
       await tester.pumpWidget(MaterialApp(
         home: Builder(
@@ -129,12 +130,16 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('lottery-name-field')), 'ليلى');
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pumpAndSettle();
+      expect(result, isNull);
+      await tester.enterText(find.byKey(const Key('lottery-phone-field')), '0661223344');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       expect(result!.name, 'ليلى');
     });
 
-    testWidgets('اسم فارغ لا يُغلق البطاقة ولا يسجّل', (tester) async {
+    testWidgets('رقم بلا اسم لا يُغلق البطاقة ولا يسجّل', (tester) async {
       LotteryNameChoice? result;
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
@@ -148,6 +153,7 @@ void main() {
       ));
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('lottery-phone-field')), '0550123456');
       await tester.tap(find.byKey(const Key('lottery-submit')));
       await tester.pump();
       expect(find.textContaining('اكتب اسم الزبون'), findsWidgets);
@@ -219,7 +225,7 @@ void main() {
       expect(result!.phone, '0661223344');
     });
 
-    testWidgets('الرقم اختياري ويُوحَّد، والرقم الخاطئ لا يمرّ', (tester) async {
+    testWidgets('الرقم يُوحَّد، والرقم الخاطئ لا يمرّ', (tester) async {
       LotteryNameChoice? result;
       await tester.pumpWidget(MaterialApp(
         home: Builder(
